@@ -2334,6 +2334,10 @@ def _controller_loop():
         LAST_PAD[0] = time.time()
         if SWAP[0] and action in ("a", "b"):  # ✕ and ○ swapped (Controls menu): in the launcher and apps alike
             action = "b" if action == "a" else "a"
+        # A controller can report a press as it connects (waking with PS, or a streamed one appearing): from the log,
+        # ✕ launched games and ○ closed Stremio a split second after a connect. Nobody presses that fast on purpose.
+        if action not in ("guide", "home", "create") and time.time() - added[0] < 0.5:
+            return log.info("ignored %s right after a controller connected", action)
         if action == "create":  # anywhere, in games too
             if time.time() - added[0] < 3:  # a streamed (virtual) pad reports Back as it connects: not a press
                 return log.info("ignored Create right after a controller connected")
