@@ -1,11 +1,9 @@
 // Couch runs this in Stremio's page (apps.json "page_script") every half second until it returns true.
 (() => {
-  if (!window.core || !document.querySelector('[class*=board-row]')) return false;  // not loaded yet
+  // Not waiting for the Board: Stremio can open on "Who's watching?" first, and nothing here worked there.
+  if (!window.core || !document.head || !document.body) return false;  // not loaded yet
   if (window.couchReady) return true;  // already set up (its tile pressed again while it was open)
   window.couchReady = true;
-  // Stremio loads a Board row only once scrolling rests for 0.3 s, so a held d-pad stopped at the last
-  // loaded row. Load them all now.
-  core.dispatch({action: 'CatalogsWithExtra', args: {action: 'LoadRange', args: {start: 0, end: 1000}}}, 'board');
   // The selection as a soft glow and a lift, as in Couch, instead of Stremio's white ring and outlines.
   // Class names are matched by prefix: Stremio adds a hash to each.
   const css = document.createElement('style');
@@ -15,6 +13,13 @@
       box-shadow: 0 0.5rem 2.2rem 0.3rem rgba(123, 91, 245, 0.8) !important;
       transform: scale(1.06);
     }
+    [data-couch-click]:focus { outline: none !important; }
+    [data-couch-click] [class*=avatar-wrapper] { transition: transform 150ms ease-out, box-shadow 150ms ease-out; border-radius: 50%; }
+    [data-couch-click]:focus [class*=avatar-wrapper] {
+      box-shadow: 0 0 2.2rem 0.4rem rgba(123, 91, 245, 0.9) !important;
+      transform: scale(1.08);
+    }
+    [data-couch-click]:focus [class*=header] { color: #fff !important; opacity: 1 !important; }
     [class*=button-container]:not([class*=meta-item-link]):focus,
     [class*=button-container]:not([class*=meta-item-link]):focus-visible {
       outline: none !important;
@@ -137,7 +142,8 @@
           // browser), else the first item past the side menu and header
           const box = x => x.getBoundingClientRect();
           const main = all.filter(x => box(x).left > 90 && box(x).top > 70).sort((p, q) => box(p).top - box(q).top || box(p).left - box(q).left);
-          e = main.find(x => x.matches('[class*=meta-item-link], [class*=label-container]:not([href^=http])')) || main[0];
+          e = main.find(x => x.matches('[data-couch-click][class*=selected]')) ||  // "Who's watching?": the profile in use
+            main.find(x => x.matches('[class*=meta-item-link], [class*=label-container]:not([href^=http])')) || main[0];
         }
         if (!e) return;
         clearInterval(t);
@@ -147,8 +153,24 @@
     };
     let page = location.hash, pageAt = 0, keyAt = 0;  // Stremio opens pages with pushState, which fires no event: watch the address
     addEventListener('keydown', ev => { if (ev.isTrusted) keyAt = performance.now(); }, true);
+    let boardSeen = false;
     setInterval(() => {
       if (location.hash !== page) { page = location.hash; pageAt = performance.now(); settle(); }
+      // "Who's watching?": its profiles are plain boxes the d-pad can't reach; make them selectable (✕ picks one)
+      const tiles = [...document.querySelectorAll('[class*=profiles-wrapper] > [class*=profile-]:not([data-couch-click])')];
+      tiles.forEach(e => { e.tabIndex = 0; e.dataset.couchClick = '1'; });
+      // The Board, once it shows (after the profiles, if they came first): Stremio loads a row only once scrolling
+      // rests for 0.3 s, so a held d-pad stopped at the last loaded row. Load them all.
+      const board = !boardSeen && document.querySelector('[class*=board-row]');
+      if (board) {
+        boardSeen = true;
+        core.dispatch({action: 'CatalogsWithExtra', args: {action: 'LoadRange', args: {start: 0, end: 1000}}}, 'board');
+      }
+      // the profiles or the Board appeared without the address changing: select something there
+      if ((tiles.length || board) && (!document.activeElement || document.activeElement === document.body)) {
+        pageAt = performance.now();
+        settle();
+      }
       // while a page fills in, before you press anything, the selection stays in view: sources arriving
       // above Stremio's pick (the one you used last) pushed it off screen
       const a = document.activeElement, now = performance.now();
@@ -170,6 +192,8 @@
     addEventListener('keydown', ev => {
       const a = document.activeElement;
       if (ev.key === 'Enter' && a && a.closest('a[href^="http"]')) { ev.preventDefault(); ev.stopImmediatePropagation(); }
+      // ✕ on a box made selectable here (a profile) clicks it, as the mouse would
+      if (ev.key === 'Enter' && a && a.dataset.couchClick) { ev.preventDefault(); ev.stopImmediatePropagation(); a.click(); }
     }, true);
     addEventListener('keydown', ev => {
       if (ev.key !== 'Backspace' || !ev.isTrusted || document.getElementById('couch-kb')) return;
