@@ -16,6 +16,7 @@ python -m pip install pygame
 ```
 
 ## Launcher (TV)
+- **PS + △ (in any game or app):** on-screen keyboard; nothing else opens it. ✕ types, □ deletes (hold to keep deleting), △ space, L1 shift (twice: caps lock), L2 symbols, right stick moves the text cursor, R3 moves the keyboard to the top or bottom, R1 next box, R2 enter (and close), ○ closes. A game still sees the controller while it’s open, and exclusive-fullscreen games hide it (use borderless).
 - **D-pad / left stick:** move · **✕:** select · **○:** back · **△:** phone QR code · **□ on a game:** Details (Play, Pin to front, Hide) · **△:** Search (on-screen keyboard, or type on the phone) · **L1/R1:** previous/next row · **Options:** Menu (audio output, sound settings, phone remote, power)
 - The server reads the controller itself, so it works with or without Steam running. Steam only starts when you pick Big Picture or a Steam game.
 - **PS button:** brings the launcher back when Steam isn't running (Steam keeps it for itself when it is).

@@ -29,6 +29,7 @@ import apps_added  # noqa: E402
 import audio  # noqa: E402
 import bluetooth  # noqa: E402
 import display  # noqa: E402
+import osk  # noqa: E402
 import padspeaker  # noqa: E402
 import update  # noqa: E402
 
@@ -925,7 +926,9 @@ def _send(inputs):
 
 def _key(vk, up=False, ext=False):
     i = INPUT(type=1)
-    i.u.ki = KEYBDINPUT(wVk=vk, wScan=0, dwFlags=(KEYUP if up else 0) | (EXTENDED if ext else 0), time=0, dwExtraInfo=0)
+    # the scan code too: many games read only that
+    i.u.ki = KEYBDINPUT(wVk=vk, wScan=user32.MapVirtualKeyW(vk, 0), dwFlags=(KEYUP if up else 0) | (EXTENDED if ext else 0),
+                        time=0, dwExtraInfo=0)
     return i
 
 
@@ -1301,6 +1304,52 @@ def tv_keyboard(pid, action):
     elif said.get("key") in ("backspace", "enter", "tab"):
         press(said["key"])
     return True
+
+
+OSK = [None]  # (window process, state, pid it's over) while Couch's own keyboard (osk.py) is open
+
+
+def app_keyboard(action):
+    """PS + △ ("keyboard") opens Couch's keyboard over any game or app, and nothing else does; while it's open it
+    takes the controller. True if it took the button."""
+    pid = window_pid(user32.GetForegroundWindow())
+    if OSK[0] and (action == "home" or pid != OSK[0][2] or OSK[0][0].poll() is not None):
+        close_keyboard()
+    if not OSK[0]:
+        if action != "keyboard" or launcher_in_front():  # Couch has its own keyboard
+            return False
+        try:
+            window = subprocess.Popen([sys.executable, str(ROOT / "osk.py")], stdin=subprocess.PIPE, text=True,
+                                      creationflags=0x08000000)
+        except OSError as e:  # the controller must keep working without it
+            log.warning("the on-screen keyboard didn't start: %s", e)
+            return True
+        OSK[0] = (window, osk.new_state(), pid)
+    else:
+        text, key, close = osk.handle(OSK[0][1], action)
+        if text:
+            type_text(text)
+        elif key:
+            press(key)
+        if close:
+            close_keyboard()
+            return True
+    proc, state, _ = OSK[0]
+    try:
+        proc.stdin.write(json.dumps(state | {"swap": SWAP[0]}) + "\n")  # so the hints show the right buttons
+        proc.stdin.flush()
+    except OSError:  # its window just closed
+        close_keyboard()
+    return True
+
+
+def close_keyboard():
+    proc = OSK[0][0]
+    OSK[0] = None
+    try:
+        proc.stdin.close()  # the window closes itself
+    except OSError:
+        pass
 
 
 def edge_tv(url, profile, script=None):
@@ -2345,9 +2394,10 @@ def _controller_loop():
                B.CONTROLLER_BUTTON_X: "x", B.CONTROLLER_BUTTON_GUIDE: "guide",  # SDL's X is the west button: □
                B.CONTROLLER_BUTTON_LEFTSHOULDER: "l1", B.CONTROLLER_BUTTON_RIGHTSHOULDER: "r1",
                B.CONTROLLER_BUTTON_START: "options", B.CONTROLLER_BUTTON_BACK: "create",  # DualSense Options, Create
+               B.CONTROLLER_BUTTON_RIGHTSTICK: "r3",  # moves the on-screen keyboard
                15: "mic"}  # DualSense mute button (SDL's MISC1)
     held = {}  # direction -> time of next repeat
-    stick = {"x": 0, "y": 0}
+    stick = {"x": 0, "y": 0, "rx": 0}
     pulled = set()  # L2/R2 held past halfway: one press each pull
     guide = {"down": False, "used": False}  # the PS button held, and whether it changed the volume meanwhile
     dpad = set()
@@ -2380,6 +2430,8 @@ def _controller_loop():
             if time.time() - added[0] < 3:  # a streamed (virtual) pad reports Back as it connects: not a press
                 return log.info("ignored Create right after a controller connected")
             take_screenshot()
+        elif action not in ("mic", "guide") and app_keyboard(action):
+            pass
         elif action == "mic":  # anywhere: the PC's microphone, like a PS5's mute button
             toggle_mic()
         elif action == "guide":  # PS button: home, or from home back to the game, like a PS5
@@ -2387,6 +2439,7 @@ def _controller_loop():
             if h:
                 focus_window(h)
             elif not launcher_in_front():
+                app_keyboard("home")  # leaving the app: the keyboard goes too
                 open_launcher()  # Steam's own PS-button action should be off (Steam: Settings > Controller)
         elif launcher_in_front():
             emit(action)
@@ -2414,7 +2467,7 @@ def _controller_loop():
             elif e.type == B.CONTROLLERDEVICEREMOVED:
                 pads.pop(e.instance_id, None)
                 dpad.clear()  # a direction held as it dropped would repeat forever
-                stick.update(x=0, y=0)
+                stick.update(x=0, y=0, rx=0)
             elif e.type == B.CONTROLLERBUTTONDOWN and e.button in buttons:
                 a = buttons[e.button]
                 if a == "guide":  # acts when released, so PS + up/down can be the PC's volume instead
@@ -2424,8 +2477,17 @@ def _controller_loop():
                     LAST_PAD[0] = time.time()
                     press("volup" if a == "up" else "voldown")
                     press("volup" if a == "up" else "voldown")  # 4% a press; Windows shows its volume bar
+                elif guide["down"] and a == "y":  # PS + △: the on-screen keyboard, in any game or app
+                    guide["used"] = True
+                    act("keyboard")
+                elif a == "x" and OSK[0]:  # typing: □ deletes at once, then repeats while held
+                    act(a)
+                    dpad.add(a)
+                    held[a] = [time.time() + 0.38, 0]
                 elif a in ("up", "down", "left", "right"):
                     dpad.add(a)
+                elif a == "r3" and not OSK[0]:
+                    pass  # only the keyboard uses it
                 else:
                     act(a)
             elif e.type == B.CONTROLLERBUTTONUP and e.button in buttons:
@@ -2439,6 +2501,8 @@ def _controller_loop():
                     stick["x"] = e.value
                 elif e.axis == B.CONTROLLER_AXIS_LEFTY:
                     stick["y"] = e.value
+                elif e.axis == B.CONTROLLER_AXIS_RIGHTX:
+                    stick["rx"] = e.value
                 elif e.axis in (B.CONTROLLER_AXIS_TRIGGERLEFT, B.CONTROLLER_AXIS_TRIGGERRIGHT):
                     t = "l2" if e.axis == B.CONTROLLER_AXIS_TRIGGERLEFT else "r2"
                     if e.value > 20000 and t not in pulled:
@@ -2470,6 +2534,10 @@ def _controller_loop():
                     sdl.SDL_GameControllerRumble(p, int(lo * 65535), int(hi * 65535), int(ms))
         dirs = set(dpad)
         dz = 0.6 * 32767
+        if not OSK[0]:
+            dirs.discard("x")  # □ repeats only into the keyboard
+        elif abs(stick["rx"]) > dz:  # the right stick moves the text cursor
+            dirs.add("cursor_left" if stick["rx"] < 0 else "cursor_right")
         if stick["x"] < -dz: dirs.add("left")
         if stick["x"] > dz: dirs.add("right")
         if stick["y"] < -dz: dirs.add("up")
@@ -2483,8 +2551,11 @@ def _controller_loop():
                 act(d)
             elif now >= held[d][0]:
                 held[d][1] += 1
-                held[d][0] = now + repeat_gap(held[d][1], launcher_in_front())
-                act(d)
+                held[d][0] = now + repeat_gap(held[d][1], launcher_in_front() or bool(OSK[0]))
+                if d == "x":
+                    app_keyboard(d)  # never the app's own □, even if the keyboard has just gone
+                else:
+                    act(d)
         time.sleep(0.01)
 
 
