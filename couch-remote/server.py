@@ -910,7 +910,7 @@ KEYUP, UNICODE, EXTENDED = 0x2, 0x4, 0x1
 KEYS = {  # name: (virtual key, extended)
     "up": (0x26, True), "down": (0x28, True), "left": (0x25, True), "right": (0x27, True),
     "enter": (0x0D, False), "escape": (0x1B, False),
-    "backspace": (0x08, False), "space": (0x20, False),
+    "backspace": (0x08, False), "space": (0x20, False), "tab": (0x09, False),
     "f13": (0x7C, False), "f14": (0x7D, False),  # no keyboard has them: an app's page script gives them a meaning
     "volup": (0xAF, True), "voldown": (0xAE, True), "mute": (0xAD, True),
     "playpause": (0xB3, True), "next": (0xB0, True), "prev": (0xB1, True),
@@ -1201,6 +1201,8 @@ TV_HINTS = {"brands": [], "fullVersion": "", "platform": "PlayStation 4", "platf
             "model": "", "mobile": False}
 TV_PIDS = set()  # Edge browser processes showing a TV site: the controller drives them with TV-remote keys
 TV_OPEN = {}  # profile -> its Edge browser pid while its TV window is open
+TV_PAGES = {}  # pid -> DevTools address of a "tv_script" site's page (its script draws the on-screen keyboard)
+KEYBOARD = set()  # pids whose on-screen keyboard is open
 # YouTube's TV app has no way out: back from home goes to its account screen, and back there does nothing (on a TV the
 # system closes the app). So ○ there, or a ○ that changes nothing on screen, asks us to close the window.
 TV_EXIT_JS = """(() => {
@@ -1275,8 +1277,36 @@ class Cdp:
                 return msg.get("result", {})
 
 
-def edge_tv(url, profile):
-    """Opens a TV site in Edge as a TV and keeps the DevTools session open until the window closes."""
+def tv_keyboard(pid, action):
+    """Options opens the on-screen keyboard (applemusic.js couchKeyboard); while it's open it takes the controller.
+    The page draws it and says what to type; Couch sends real keystrokes, which reach Apple's sign-in frame too
+    (another site, closed to the page's script). True if it took the button."""
+    if pid not in TV_PAGES or (pid not in KEYBOARD and action != "options"):
+        return False
+    try:
+        cdp = Cdp(TV_PAGES[pid])
+        try:
+            said = cdp.send("Runtime.evaluate", expression=f"window.couchKeyboard?.({json.dumps(action)})",
+                            returnByValue=True)["result"].get("value")
+        finally:
+            cdp.s.close()
+    except (OSError, KeyError, RuntimeError, ConnectionError, ValueError):
+        said = None
+    if not said:  # the page reloaded (signing in does), and the keyboard went with it
+        KEYBOARD.discard(pid)
+        return False
+    (KEYBOARD.add if said.get("open") else KEYBOARD.discard)(pid)
+    if said.get("text"):
+        type_text(str(said["text"])[:1])  # one key at a time: a web page never gets to type more than that
+    elif said.get("key") in ("backspace", "enter", "tab"):
+        press(said["key"])
+    return True
+
+
+def edge_tv(url, profile, script=None):
+    """Opens a TV site in Edge as a TV and keeps the DevTools session open until the window closes.
+    With script (apps.json "tv_script"), a normal site keeps its desktop identity and gets that script to make it
+    work with TV-remote keys instead (Apple Music)."""
     import urllib.request
     h = TV_OPEN.get(profile) and pid_window(TV_OPEN[profile])
     if h:  # already open: a second Edge launch on the profile would only add a blank window
@@ -1288,8 +1318,11 @@ def edge_tv(url, profile):
     # a black page until YouTube loads (about:blank is white); port 0: Edge picks a free one.
     # Scale 1: a TV site picks its top video quality from the page's size, and at Windows' 300% a 4K TV is only
     # 1280x720 to it, so videos stopped at 720p. TV sites size their own layout to the screen.
-    edge_kiosk("data:text/html,<title>YouTube</title><body bgcolor=black>", profile, TV_USER_AGENT,
-               extra=["--remote-debugging-port=0", "--force-device-scale-factor=1"])
+    if script:  # Windows' own scaling stays, so it reads from the couch
+        edge_kiosk("data:text/html,<body bgcolor=black>", profile, extra=["--remote-debugging-port=0"])
+    else:
+        edge_kiosk("data:text/html,<title>YouTube</title><body bgcolor=black>", profile, TV_USER_AGENT,
+                   extra=["--remote-debugging-port=0", "--force-device-scale-factor=1"])
     for _ in range(100):
         try:
             port = int(port_file.read_text().split()[0])
@@ -1310,15 +1343,18 @@ def edge_tv(url, profile):
         pass
     try:
         cdp = Cdp(page["webSocketDebuggerUrl"])
-        cdp.send("Emulation.setUserAgentOverride", userAgent=TV_USER_AGENT, userAgentMetadata=TV_HINTS)
+        if not script:
+            cdp.send("Emulation.setUserAgentOverride", userAgent=TV_USER_AGENT, userAgentMetadata=TV_HINTS)
         cdp.send("Page.enable")  # for the script below
-        cdp.send("Page.addScriptToEvaluateOnNewDocument", source=TV_EXIT_JS)
+        cdp.send("Page.addScriptToEvaluateOnNewDocument", source=script or TV_EXIT_JS)
         cdp.send("Runtime.enable")
         cdp.send("Runtime.addBinding", name="couchExit")  # the script calls it; it arrives here as an event
         cdp.send("Page.navigate", url=url)
         if pid:
             TV_PIDS.add(pid)
             TV_OPEN[profile] = pid
+            if script:
+                TV_PAGES[pid] = page["webSocketDebuggerUrl"]
         log.info("TV mode: %s open as a TV (edge pid %s)", url, pid)
         cdp.s.settimeout(None)
         while True:  # stay attached: the TV identity lasts only as long as this session
@@ -1326,13 +1362,15 @@ def edge_tv(url, profile):
             if m.get("method") == "Runtime.bindingCalled" and m.get("params", {}).get("name") == "couchExit":
                 h = pid and pid_window(pid)
                 if h:
-                    log.info("TV mode: back on YouTube's last screen; closing it")
+                    log.info("TV mode: back on the app's first screen; closing it")
                     user32.PostMessageW(h, 0x0010, 0, 0)  # WM_CLOSE
     except (OSError, ValueError, RuntimeError, ConnectionError) as e:
         log.info("TV mode: %s closed (%s)", url, e)
     finally:
         TV_PIDS.discard(pid)
         TV_OPEN.pop(profile, None)
+        TV_PAGES.pop(pid, None)
+        KEYBOARD.discard(pid)
         if not (pid and pid_window(pid)):  # its window is gone: back to the launcher, and no Edge left behind it
             open_launcher()  # focuses it, or opens it again; Windows would put whatever was behind in front
             end_profile_edge(profile)
@@ -2352,8 +2390,9 @@ def _controller_loop():
                 open_launcher()  # Steam's own PS-button action should be off (Steam: Settings > Controller)
         elif launcher_in_front():
             emit(action)
-        elif TV_PIDS and window_pid(user32.GetForegroundWindow()) in TV_PIDS and action in TV_KEYS:
-            press(TV_KEYS[action])  # a TV site reads remote keys, not the controller
+        elif TV_PIDS and (tv := window_pid(user32.GetForegroundWindow())) in TV_PIDS:
+            if not tv_keyboard(tv, action) and action in TV_KEYS:
+                press(TV_KEYS[action])  # a TV site reads remote keys, not the controller
         elif action in (app := key_app(window_exe(fg := user32.GetForegroundWindow()))).get("keys", {}):
             if action == "b" and app.get("back_closes"):
                 threading.Thread(target=back_or_close, args=(fg, app["keys"]["b"], app["back_closes"]),
@@ -2518,7 +2557,8 @@ def launch_app(app_id):
             threading.Thread(target=fit_page_to_screen, daemon=True).start()
     elif kind == "web":
         if app.get("tv"):
-            threading.Thread(target=edge_tv, args=(target, f"web-{app['id']}"), daemon=True).start()
+            script = app.get("tv_script") and (ROOT / app["tv_script"]).read_text(encoding="utf-8")
+            threading.Thread(target=edge_tv, args=(target, f"web-{app['id']}", script), daemon=True).start()
         else:
             edge_kiosk(target, f"web-{app['id']}")
     else:

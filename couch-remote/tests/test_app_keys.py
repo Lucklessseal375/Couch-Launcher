@@ -66,8 +66,8 @@ class BackOrClose(unittest.TestCase):
 class PageScript(unittest.TestCase):
     def test_every_page_script_in_apps_json_exists(self):
         for a in json.loads(server.APPS_FILE.read_text(encoding="utf-8"))["apps"]:
-            if a.get("page_script"):
-                self.assertTrue((server.ROOT / a["page_script"]).is_file(), a["page_script"])
+            for script in filter(None, (a.get("page_script"), a.get("tv_script"))):
+                self.assertTrue((server.ROOT / script).is_file(), script)
 
     def test_runs_until_the_page_says_it_worked(self):
         answers = iter([None, False, True])  # page not up, script says not yet, then done
@@ -92,6 +92,40 @@ class PageScript(unittest.TestCase):
                 mock.patch.object(server.time, "time", lambda: next(clock)), \
                 mock.patch.object(server.time, "sleep"):
             server.run_page_script("load()", limit=30)  # returns instead of looping forever
+
+
+class TvKeyboard(unittest.TestCase):
+    def button(self, action, answer, was_open=True):
+        cdp = mock.Mock()
+        cdp.send.return_value = {"result": {"value": answer}}
+        with mock.patch.dict(server.TV_PAGES, {5: "ws://x"}), \
+                mock.patch.object(server, "KEYBOARD", {5} if was_open else set()), \
+                mock.patch.object(server, "Cdp", return_value=cdp), \
+                mock.patch.object(server, "type_text") as typed, mock.patch.object(server, "press") as press:
+            took = server.tv_keyboard(5, action)
+            return took, 5 in server.KEYBOARD, typed, press, cdp
+
+    def test_closed_keyboard_leaves_the_buttons_alone(self):
+        took, _, _, _, cdp = self.button("a", None, was_open=False)
+        self.assertFalse(took)
+        cdp.send.assert_not_called()
+
+    def test_options_opens_it(self):
+        took, is_open, _, _, _ = self.button("options", {"open": True}, was_open=False)
+        self.assertTrue(took and is_open)
+
+    def test_types_what_the_page_picked(self):
+        self.button("a", {"open": True, "text": "q"})[2].assert_called_once_with("q")
+        self.button("r1", {"open": True, "key": "tab"})[3].assert_called_once_with("tab")
+
+    def test_the_page_cannot_type_whole_commands_or_press_other_keys(self):
+        _, _, typed, press, _ = self.button("a", {"open": True, "text": "calc\n", "key": "volup"})
+        typed.assert_called_once_with("c")
+        press.assert_not_called()
+
+    def test_a_reloaded_page_gives_the_buttons_back(self):
+        took, is_open, _, _, _ = self.button("a", None)
+        self.assertFalse(took or is_open)
 
 
 class HeldDirection(unittest.TestCase):
