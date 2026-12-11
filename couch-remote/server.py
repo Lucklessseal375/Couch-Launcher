@@ -171,15 +171,47 @@ def undo_mode():
         display.restore()
 
 
-def set_game_mode(key, mode=None):
+def display_place():
+    return "stream" if STREAM["on"] else "tv"
+
+
+def game_mode(key):
+    return load_choices()["display"].get(key, {}).get(display_place())
+
+
+def display_profiles(saved):
+    profiles = {}
+    for key, modes in saved.items():
+        if isinstance(modes, list):
+            modes = {"tv": modes}
+        if not isinstance(modes, dict):
+            continue
+        valid = {}
+        for place in ("tv", "stream"):
+            mode = modes.get(place)
+            if isinstance(mode, list) and len(mode) == 3 and all(type(x) is int and x > 0 for x in mode):
+                valid[place] = mode
+        if valid:
+            profiles[key] = valid
+    return profiles
+
+
+def set_game_mode(key, mode=None, *, place=None):
     """Keeps a tried mode for a game, or clears it."""
     with LAUNCH_LOCK:
         if DISPLAY_TRY[0]:
             undo_mode()
     with CHOICES_LOCK:
         c = load_choices()
+        place = place or display_place()
+        modes = c["display"].get(key, {})
         if mode:
-            c["display"][key] = list(valid_mode(mode))
+            mode = valid_mode(mode)
+            modes[place] = list(mode)
+        else:
+            modes.pop(place, None)
+        if modes:
+            c["display"][key] = modes
         else:
             c["display"].pop(key, None)
         save_choices(c)
@@ -519,7 +551,7 @@ def load_choices():
             "added": [a for a in field("added", []) if isinstance(a, dict)],
             "app_order": [str(x) for x in field("app_order", [])],
             "hidden_apps": [str(x) for x in field("hidden_apps", [])],
-            "display": {k: v for k, v in field("display", {}).items() if isinstance(v, list) and len(v) == 3},
+            "display": display_profiles(field("display", {})),
             "game_audio": {k: v for k, v in field("game_audio", {}).items() if isinstance(v, dict) and v.get("id")}}
 
 
@@ -3419,6 +3451,7 @@ class Handler(BaseHTTPRequestHandler):
                                        "paired": bluetooth.paired() if bluetooth.available() else []})
             if path == "/api/display" and kind == "local":  # □ → Display mode: what the TV offers, and each game's
                 return self.send_json({"now": list(display.current()), "saved": load_choices()["display"],
+                                       "place": display_place(),
                                        "gameAudio": load_choices()["game_audio"],
                                        "modes": [{"mode": list(m), "label": display.label(*m)}
                                                  for m in display.choices(display.modes(), display.current())]})
@@ -3543,7 +3576,7 @@ class Handler(BaseHTTPRequestHandler):
                     before = visible_windows()
                     is_game = not program and ("game" in b or any(g.get("id") == b.get("id") for g in load_games()))
                     gkey = f"steam:{int(b['game'])}" if "game" in b else str(b.get("id"))
-                    mode = is_game and load_choices()["display"].get(gkey)
+                    mode = is_game and game_mode(gkey)
                     app = program or next((a for a in load_apps()[0] if a.get("id") == b.get("id")), {})
                     fullscreen = bool(app.get("fullscreen"))
                     exe = Path(os.path.expandvars(app["target"])).name.lower() if app.get("kind") == "exe" else ""
@@ -3630,12 +3663,15 @@ class Handler(BaseHTTPRequestHandler):
                 set_game_audio(str(b.get("key", "")), str(b.get("id", "")))
             elif path == "/api/display" and kind == "local":  # {"action": "try"|"keep"|"undo"|"clear", "mode", "key"}
                 a = b.get("action")
+                place = display_place()
+                if a in ("try", "keep", "clear") and b.get("place", place) != place:
+                    raise ValueError("The display changed. Open Display and sound again.")
                 if a == "try":
                     try_mode(b.get("mode") or [])
                 elif a == "keep":
-                    set_game_mode(str(b.get("key", "")), b.get("mode") or [])
+                    set_game_mode(str(b.get("key", "")), b.get("mode") or [], place=place)
                 elif a == "clear":
-                    set_game_mode(str(b.get("key", "")))
+                    set_game_mode(str(b.get("key", "")), place=place)
                 elif a == "undo":
                     undo_mode()
                 else:
