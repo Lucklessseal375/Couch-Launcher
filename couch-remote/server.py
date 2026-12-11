@@ -2279,10 +2279,12 @@ LOW_WARNED = [0.0]  # when the low battery note last showed over a game
 
 
 def newly_low(old, new):
-    """Has another controller just run low? Both are pad_status_for() strings."""
-    def count(status):
-        return sum(level in ("low", "empty") for level in status[4:].split(","))
-    return count(new) > count(old)
+    """Has another controller just run low? Both are pad_status_for() strings. One that was low on charge ("low+")
+    counts as already low: the charge reading drops out now and then, and it's still on its cable."""
+    def low(status):
+        return [level for level in status[4:].split(",") if level.rstrip("+") in ("low", "empty")]
+    now = low(new)
+    return len(now) > len(low(old)) and any(not level.endswith("+") for level in now)
 
 
 def warn_low_battery():

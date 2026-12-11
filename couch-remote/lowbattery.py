@@ -38,7 +38,8 @@ def main():
     user32 = ctypes.windll.user32
     user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))  # real pixels
     user32.GetForegroundWindow.restype = wintypes.HWND
-    screen = osk.screen_of(user32, user32.GetForegroundWindow())
+    under = user32.GetForegroundWindow()
+    screen = osk.screen_of(user32, under)
     if not screen:
         return
     x, y, w, h = place(screen)
@@ -52,10 +53,12 @@ def main():
     ctypes.windll.dwmapi.DwmSetWindowAttribute(window, 33, ctypes.byref(ctypes.c_int(2)), 4)  # rounded corners
     user32.SetWindowPos(window, None, x, y, w, h, 0x4 | 0x10 | 0x40)  # show, without taking focus
     # A full-screen game can be "topmost" too (Cuphead is), and Windows only lets us above it if we sent the last
-    # input. So tap virtual key 0xE8, which is unassigned: the game ignores it.
-    user32.keybd_event(0xE8, 0, 0, 0)
-    user32.keybd_event(0xE8, 0, 2, 0)
-    time.sleep(.05)
+    # input. So tap virtual key 0xE8, which is unassigned: the game ignores it. Only then, because any input also
+    # restarts the PC's idle clock and would put off sleep.
+    if user32.GetWindowLongW(under, -20) & 0x8:
+        user32.keybd_event(0xE8, 0, 0, 0)
+        user32.keybd_event(0xE8, 0, 2, 0)
+        time.sleep(.05)
     # from a background process "topmost" is silently ignored unless "not topmost" comes first
     for order in (-2, -1):
         user32.SetWindowPos(window, wintypes.HWND(order), 0, 0, 0, 0, 0x1 | 0x2 | 0x10)
