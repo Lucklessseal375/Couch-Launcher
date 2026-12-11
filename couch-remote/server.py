@@ -12,6 +12,7 @@ import json
 import logging
 import logging.handlers
 import os
+import queue
 import re
 import shutil
 import socket
@@ -719,27 +720,40 @@ def sunshine_events(text):
 def watch_sunshine():
     """Recover the latest connection state, then follow the log as it grows."""
     path = pos = None
+    stopped_since = None
     while True:
+        was_streaming = STREAM["on"]
+        status = sunshine_status() if was_streaming else None
         try:
             new = stream_log()
-            if new is None:
-                time.sleep(3)
-                continue
-            size = new.stat().st_size
-            if path is None:
-                path, pos = new, max(0, size - 128 * 1024)
-                if sunshine_status() != "running":
-                    pos = size
-            elif new != path or size < pos:
-                path, pos = new, 0
-            if size > pos:
-                with open(path, "rb") as f:
-                    f.seek(pos)
-                    chunk = f.read()
-                pos += len(chunk)
-                sunshine_events(chunk.decode("utf-8", errors="ignore"))
+            if new is not None:
+                size = new.stat().st_size
+                if path is None:
+                    path, pos = new, max(0, size - 128 * 1024)
+                    if not was_streaming:
+                        status = sunshine_status()
+                    if status != "running":
+                        pos = size
+                elif new != path or size < pos:
+                    path, pos = new, 0
+                if size > pos:
+                    with open(path, "rb") as f:
+                        f.seek(pos)
+                        chunk = f.read()
+                    pos += len(chunk)
+                    sunshine_events(chunk.decode("utf-8", errors="ignore"))
         except OSError:
             pass  # no Sunshine (yet): keep checking
+        if STREAM["on"] and status == "stopped":
+            now = time.monotonic()
+            if stopped_since is None:
+                stopped_since = now
+            elif now - stopped_since >= 20:
+                log.info("stream host service stopped")
+                set_stream(False)
+                stopped_since = None
+        else:
+            stopped_since = None
         time.sleep(3)
 
 
@@ -2157,13 +2171,15 @@ LISTENERS_LOCK = threading.Lock()
 PAD_STATUS = "pad:none"  # last controller/battery state sent to the launcher; new pages get it on connect
 PADS = []  # connected SDL instances and their latest battery state
 PAD_SELECTED = [None]  # None lets either controller navigate Couch
+PAD_LOCK = threading.Lock()
 PAD_LAST_USED = [None]
 
 
 def controller_input():
-    pads = list(PADS)
+    with PAD_LOCK:
+        pads = list(PADS)
+        selected = PAD_SELECTED[0]
     connected = {p["id"] for p in pads}
-    selected = PAD_SELECTED[0]
     if selected not in connected:
         selected = None
     active = selected if selected is not None else PAD_LAST_USED[0]
@@ -2398,7 +2414,18 @@ def emit(action):
     # assumes the TV's page is the newest, revisit if you ever run two launchers on purpose.
     with LISTENERS_LOCK:
         if LISTENERS:
-            LISTENERS[-1].put(action)
+            q = LISTENERS[-1]
+            try:
+                q.put_nowait(action)
+            except queue.Full:
+                try:
+                    q.get_nowait()
+                except queue.Empty:
+                    pass  # the page drained it
+                try:
+                    q.put_nowait(action)
+                except queue.Full:
+                    pass
 
 
 def sdl_power_level(n):
@@ -2420,7 +2447,7 @@ def dualsense_charging():
     None if there is no such pad or no report. shortcut: first Sony HID device only, so two Bluetooth DualSenses
     would share one answer; revisit if you ever pair two."""
     k, hid, sa = ctypes.windll.kernel32, ctypes.windll.hid, ctypes.windll.setupapi
-    k.CreateFileW.restype = sa.SetupDiGetClassDevsW.restype = ctypes.c_void_p
+    k.CreateFileW.restype = sa.SetupDiGetClassDevsW.restype = wintypes.HANDLE
     sa.SetupDiDestroyDeviceInfoList.argtypes = (ctypes.c_void_p,)
 
     class Guid(ctypes.Structure):
@@ -2444,6 +2471,8 @@ def dualsense_charging():
 
 
 def _read_charging(k, sa, devs, g, Iface, Over):
+    k.CreateEventW.restype = wintypes.HANDLE
+    k.CreateEventW.argtypes = (ctypes.c_void_p, wintypes.BOOL, wintypes.BOOL, wintypes.LPCWSTR)
     i = 0
     while True:
         d = Iface()
@@ -2460,13 +2489,18 @@ def _read_charging(k, sa, devs, g, Iface, Over):
         if "054c" not in path.lower() or "pid&0ce6" not in path.lower() and "pid_0ce6" not in path.lower():
             continue
         f = k.CreateFileW(path, 0xC0000000, 3, None, 3, 0x40000000, None)  # read+write, shared, overlapped
-        if f in (None, ctypes.c_void_p(-1).value):
+        if not f or f == wintypes.HANDLE(-1).value:
             continue
-        f, out, ov = ctypes.c_void_p(f), ctypes.create_string_buffer(100), Over()
-        ov.e = k.CreateEventW(None, 1, 0, None)
+        f = wintypes.HANDLE(f)
+        event = None
         try:
+            out, ov = ctypes.create_string_buffer(100), Over()
+            event = k.CreateEventW(None, 1, 0, None)
+            if not event or event == wintypes.HANDLE(-1).value:
+                return None
+            ov.e = event
             k.ReadFile(f, out, 100, None, ctypes.byref(ov))
-            if k.WaitForSingleObject(ctypes.c_void_p(ov.e), 300) != 0:
+            if k.WaitForSingleObject(wintypes.HANDLE(event), 300) != 0:
                 k.CancelIoEx(f, ctypes.byref(ov))
                 got = wintypes.DWORD()  # wait for the cancel: Windows may still be writing into out and ov
                 k.GetOverlappedResult(f, ctypes.byref(ov), ctypes.byref(got), 1)
@@ -2475,7 +2509,8 @@ def _read_charging(k, sa, devs, g, Iface, Over):
             k.GetOverlappedResult(f, ctypes.byref(ov), ctypes.byref(got), 0)
             return out.raw[54] >> 4 == 1 if got.value > 54 and out.raw[0] == 0x31 else None
         finally:
-            k.CloseHandle(ctypes.c_void_p(ov.e))
+            if event and event != wintypes.HANDLE(-1).value:
+                k.CloseHandle(wintypes.HANDLE(event))
             k.CloseHandle(f)
 
 
@@ -2700,7 +2735,10 @@ def _controller_loop():
                 pad_virtual[iid] = virtual_controller(name, path)
             descriptions.append({"id": iid, "name": name, "level": level,
                                  "virtual": pad_virtual[iid]})
-        PADS[:] = descriptions
+        with PAD_LOCK:
+            PADS[:] = descriptions
+            if PAD_SELECTED[0] is not None and not any(p["id"] == PAD_SELECTED[0] for p in PADS):
+                PAD_SELECTED[0] = None
         sony = [i for i, p in enumerate(ps) if b"DualSense" in (sdl.SDL_GameControllerName(p) or b"")]
         return pad_status_for(levels, sony if sony and levels[sony[0]] != "wired" and CHARGING[0] else ())
 
@@ -2778,8 +2816,10 @@ def _controller_loop():
                 sticks.pop(e.instance_id, None)
                 guides.pop(e.instance_id, None)
                 pulled = {key for key in pulled if key[0] != e.instance_id}
-                if PAD_SELECTED[0] == e.instance_id:
-                    PAD_SELECTED[0] = None
+                with PAD_LOCK:
+                    PADS[:] = [p for p in PADS if p["id"] != e.instance_id]
+                    if PAD_SELECTED[0] == e.instance_id:
+                        PAD_SELECTED[0] = None
                 next_status = 0.0
             elif e.type == B.CONTROLLERBUTTONDOWN and e.button in buttons:
                 a = buttons[e.button]
@@ -3107,10 +3147,12 @@ def update_watch():
 
 def sleep_watch():
     last = time.time()
+    media_logged = False
     while True:
         time.sleep(30)
         now = time.time()
-        if now - last > 120:  # the PC was asleep: waking it is the newest input (the power button isn't one)
+        elapsed = now - last
+        if elapsed > 120:  # the PC was asleep: waking it is the newest input (the power button isn't one)
             LAST_PAD[0] = now
         last = now
         try:
@@ -3118,8 +3160,21 @@ def sleep_watch():
         except OSError:
             log.exception("sleep watcher could not read choices")
             continue
-        if sleep_due(now, idle_seconds(), idle_rule, STREAM["on"], bool(running_window())):
-            log.info("sleep: %s", "timer" if SLEEP["at"] and now >= SLEEP["at"] else "idle")
+        idle = idle_seconds()
+        if idle < elapsed:
+            media_logged = False
+        if sleep_due(now, idle, idle_rule, STREAM["on"], bool(running_window())):
+            timer = SLEEP["at"] and now >= SLEEP["at"]
+            if not timer and not launcher_in_front():  # Couch's own menu music doesn't count; a video in a browser does
+                try:
+                    if audio.playing():
+                        if not media_logged:
+                            log.info("idle sleep skipped: something is playing sound")
+                            media_logged = True
+                        continue
+                except Exception:  # noqa: BLE001  (a COM hiccup must not stop the PC sleeping)
+                    log.exception("could not check for playing sound")
+            log.info("sleep: %s", "timer" if timer else "idle")
             SLEEP["at"] = 0
             power("sleep")
 
@@ -3236,11 +3291,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def stream_events(self):
         """Controller presses for the launcher page, as a never-ending text stream."""
-        import queue
-        q = queue.Queue()
+        q = queue.Queue(maxsize=200)
+        q.put_nowait(PAD_STATUS)
         with LISTENERS_LOCK:
             LISTENERS.append(q)
-        q.put(PAD_STATUS)
         try:
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
@@ -3571,9 +3625,12 @@ class Handler(BaseHTTPRequestHandler):
                 selected = b.get("selected")
                 if "selected" not in b or (selected is not None and type(selected) is not int):
                     return self.send_json({"error": "Choose a controller or Automatic."}, 400)
-                if selected is not None and not any(p["id"] == selected for p in PADS):
+                with PAD_LOCK:
+                    connected = selected is None or any(p["id"] == selected for p in PADS)
+                    if connected:
+                        PAD_SELECTED[0] = selected
+                if not connected:
                     return self.send_json({"error": "That controller disconnected. Pick another controller."}, 409)
-                PAD_SELECTED[0] = selected
                 return self.send_json(controller_input())
             elif path == "/api/settings":  # {"swap": bool}: ✕ and ○ swapped
                 with CHOICES_LOCK:

@@ -265,9 +265,9 @@ def _exe_of(pid):
         kernel32.CloseHandle(h)
 
 
-def _sessions(fn):
+def _sessions(fn, active_only=False):
     """fn(exe name, pid, ISimpleAudioVolume) for each app's sound session on the default output (not Windows' own
-    sounds, not ones that have ended)."""
+    sounds, not ones that have ended). active_only: only those making sound right now."""
     def each(mgr):
         enum = c_void_p()
         _method(mgr, 5, POINTER(c_void_p))(mgr, byref(enum))  # GetSessionEnumerator
@@ -283,6 +283,8 @@ def _sessions(fn):
                     ctl2 = _query(ctl.value, IID_SESSION_CONTROL2)
                     try:
                         if state.value == 2 or _method(ctl2, 15)(ctl2) == 0:  # expired, or the system sounds session
+                            continue
+                        if active_only and state.value != 1:  # 1 = active: audio is flowing
                             continue
                         pid = wintypes.DWORD()
                         _method(ctl2, 14, POINTER(wintypes.DWORD))(ctl2, byref(pid))
@@ -320,6 +322,14 @@ def _sessions(fn):
                 _release(dev.value)
         finally:
             _release(enum)
+
+
+def playing():
+    """Whether any program is making sound on the default output right now (a video, music). No admin rights needed,
+    unlike `powercfg /requests`."""
+    found = []
+    _sessions(lambda exe, pid, vol: found.append(exe), active_only=True)
+    return bool(found)
 
 
 def app_sessions():
