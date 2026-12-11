@@ -88,6 +88,12 @@ class HardeningTest(unittest.TestCase):
                 pending.join(5)
             focus.assert_called_once_with(42)
 
+    def test_load_choices_keeps_every_key_startup_reads(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(server, "CHOICES_FILE", Path(d) / "choices.json"):
+            self.assertEqual(server.load_choices()["stream_device"], "")
+            (Path(d) / "choices.json").write_text('{"stream_device": "Apple TV"}', encoding="utf-8")
+            self.assertEqual(server.load_choices()["stream_device"], "Apple TV")
+
     def test_second_low_controller_warns_during_cooldown(self):
         with (mock.patch.object(server, "LOW_WARNED", [0.0]),
               mock.patch.object(server, "LOW_WARNED_COUNT", [0]),

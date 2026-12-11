@@ -508,6 +508,7 @@ def load_choices():
             "pinned": [k for k in field("pinned", []) if isinstance(k, str)],
             "audio": output if output.get("id") and "name" in output else None,
             "played": field("played", {}), "took": field("took", {}),
+            "stream_device": str(field("stream_device", ""))[:40],
             "names": field("names", {}), "art": field("art", {}),
             "sleep_idle": field("sleep_idle", 0), "swap": field("swap", False),
             "added": [a for a in field("added", []) if isinstance(a, dict)],
@@ -2734,7 +2735,7 @@ def _controller_loop():
             if h:
                 focus_thread = controller_home(focus_thread, lambda: focus_window(h))
             elif not front:
-                act("home", instance)
+                focus_thread = controller_home(focus_thread, lambda: act("home", instance))  # opening Couch can take a moment
         elif action == "home":
             RUNNING["stay_home"] = True
             open_launcher()
@@ -3459,8 +3460,7 @@ class Handler(BaseHTTPRequestHandler):
                         previous_undo()
                     if DISPLAY_TRY[0]:
                         undo_mode()
-                    launch_id = str(time.monotonic_ns())
-                    RUNNING["launch_id"] = launch_id
+                    launch_id = str(time.monotonic_ns())  # set on RUNNING only once the launch worked: a failed one changes nothing
                     restore_audio, mode_changed = None, False
 
                     def undo():
@@ -3489,7 +3489,7 @@ class Handler(BaseHTTPRequestHandler):
                             log.exception("could not undo failed launch")
                         raise
                     RUNNING.update(name=name, windows=[], game_seen=False, is_game=is_game, fullscreen=fullscreen, exe=exe,
-                                   launch_phase="waiting", stay_home=False)
+                                   launch_id=launch_id, launch_phase="waiting", stay_home=False)
                     if mode_changed or restore_audio:
                         RUNNING["undo"] = undo
                         threading.Thread(target=game_mode_watch, args=(time.time(),),
