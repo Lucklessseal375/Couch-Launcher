@@ -30,6 +30,8 @@ class LowBatteryNote(unittest.TestCase):
         self.assertFalse(server.newly_low("pad:medium", "pad:low+"))  # on charge
         self.assertFalse(server.newly_low("pad:low+", "pad:low"))  # the charge reading dropped out
         self.assertTrue(server.newly_low("pad:low+,medium", "pad:low+,low"))  # a second one, the first charging
+        self.assertFalse(server.newly_low("pad:low,medium+", "pad:low,low+"))  # the new low one is on charge
+        self.assertTrue(server.newly_low("pad:low+,medium", "pad:low,low"))  # a second one while the first's reading dropped out
 
     def test_shows_once_over_a_game_but_not_over_couch(self):
         with mock.patch.object(server, "LOW_WARNED", [0.0]), mock.patch.object(server.subprocess, "Popen") as popen:

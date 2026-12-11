@@ -2958,10 +2958,12 @@ function onPad(a) {
   else if (a === "options") { if (modal) back(); else quickMenu(); }
   else move(a);
 }
+let padStream = null;  // the open /api/events request
 async function listenPad() {
   for (;;) {
+    padStream = new AbortController();
     try {
-      const r = await fetch("/api/events", { headers: { "X-Couch": "1" } });
+      const r = await fetch("/api/events", { headers: { "X-Couch": "1" }, signal: padStream.signal });
       const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
       let buf = "";
       for (;;) {
@@ -2975,10 +2977,14 @@ async function listenPad() {
         }
       }
     } catch {}
-    await new Promise(r => setTimeout(r, 2000)); // server restarting; try again
+    if (!padStream.signal.aborted) await new Promise(r => setTimeout(r, 2000)); // server restarting; try again
   }
 }
-if (!PREVIEW) listenPad();  // presses go to the newest listener: a preview must never take them from the TV
+if (!PREVIEW) {
+  listenPad();  // presses go to the newest listener: a preview must never take them from the TV
+  // a copy that comes to the front subscribes again, so the TV takes presses back from a second tab once Couch is in front
+  addEventListener("focus", () => padStream?.abort());
+}
 
 // Fallback when the server can't read the controller (pygame missing): the browser's Gamepad API with the
 // standard DualSense mapping. 0 ✕, 1 ○, 2 □, 3 △, 4 L1, 5 R1, 9 Options, 12-15 D-pad, left stick to move.

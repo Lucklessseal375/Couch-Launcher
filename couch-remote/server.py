@@ -2410,8 +2410,8 @@ def intro_file():
 
 
 def emit(action):
-    # shortcut: only the newest launcher page gets presses, so a second open copy can't launch too;
-    # assumes the TV's page is the newest, revisit if you ever run two launchers on purpose.
+    # only the newest launcher page gets presses, so a second open copy can't launch too; a page subscribes
+    # again whenever it comes to the front, so the newest is the one last in front (the TV's, once Couch is).
     with LISTENERS_LOCK:
         if LISTENERS:
             q = LISTENERS[-1]
@@ -2549,8 +2549,10 @@ def low_levels(status):
 def newly_low(old, new):
     """Has another controller just run low? Both are pad_status_for() strings. One that was low on charge ("low+")
     counts as already low: the charge reading drops out now and then, and it's still on its cable."""
-    now = low_levels(new)
-    return len(now) > len(low_levels(old)) and any(not level.endswith("+") for level in now)
+    low = lambda lv: lv.rstrip("+") in ("low", "empty")
+    was, now = old[4:].split(","), new[4:].split(",")
+    return len(low_levels(new)) > len(low_levels(old)) and any(  # the one that just ran low isn't on its cable
+        low(lv) and not lv.endswith("+") and not (i < len(was) and low(was[i])) for i, lv in enumerate(now))
 
 
 def warn_low_battery(count=1):
@@ -3234,6 +3236,10 @@ def host_ok(host):
 STATIC = {"/launcher": "launcher.html", "/remote": "remote.html"}
 
 
+class CouchServer(ThreadingHTTPServer):
+    request_queue_size = 128  # Python's default of 5 makes Windows reset connections when many arrive at once
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "CouchRemote/1.0"
     timeout = 15
@@ -3744,7 +3750,7 @@ def main():
     display.restore()  # a game's mode left behind by a crash or restart mid-game: back to the desktop's
     if update.check(ROOT.parent):  # at sign-in, before anything starts
         restart_couch()
-    srv = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    srv = CouchServer(("0.0.0.0", port), Handler)
     WATCHER.start()
     threading.Thread(target=controller_loop, daemon=True).start()
     threading.Thread(target=charge_watch, daemon=True).start()
