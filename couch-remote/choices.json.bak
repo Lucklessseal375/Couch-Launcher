@@ -10,7 +10,7 @@
     "gta5": 1796612675,
     "roblox": 1796754644,
     "aot3": 1796951434,
-    "my-test-charmap": 1797013158
+    "my-test-charmap": 1797013960
   },
   "took": {
     "YouTube": 5,
@@ -39,14 +39,14 @@
   "swap": false,
   "added": [
     {
-      "name": "Character Map",
+      "name": "Test Charmap",
       "kind": "exe",
       "target": "C:\\WINDOWS\\System32\\charmap.exe",
       "meta": "Added by you",
       "game": true,
       "color": "#3a2716",
-      "id": "my-character-map",
-      "art": "/appicon/my-character-map"
+      "id": "my-test-charmap",
+      "art": "/appicon/my-test-charmap"
     }
   ],
   "app_order": [],

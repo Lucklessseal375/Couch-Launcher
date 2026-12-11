@@ -183,7 +183,7 @@ class DisplayModes(unittest.TestCase):
                 mock.patch.object(server.display, "modes", return_value=[(1920, 1080, 60)]), \
                 mock.patch.object(server.display, "restore"):
             server.set_game_mode("steam:1", [1920, 1080, 60])
-            self.assertEqual(server.load_choices()["display"], {"steam:1": {"tv": [1920, 1080, 60]}})
+            self.assertEqual(server.load_choices()["display"], {"steam:1": [1920, 1080, 60]})
             server.set_game_mode("steam:1")
             self.assertEqual(server.load_choices()["display"], {})
 

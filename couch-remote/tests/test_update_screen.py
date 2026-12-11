@@ -16,12 +16,20 @@ class UpdateScreen(unittest.TestCase):
     def test_check_restarts_only_when_files_changed(self):
         for changed in (True, False):
             with (mock.patch.object(server, "VERSION", "abc1234"), mock.patch.object(server.update, "check", return_value=changed),
+              mock.patch.object(server, "running_window", return_value=0), mock.patch.dict(server.STREAM, on=False),
                   mock.patch.object(server.threading, "Timer") as timer):
                 server.update_now("check")
             self.assertEqual(timer.called, changed)
 
+    def test_never_restarts_under_a_game_or_stream(self):
+        with (mock.patch.object(server, "VERSION", "abc1234"), mock.patch.object(server, "running_window", return_value=7),
+              mock.patch.object(server.update, "check") as check):
+            self.assertIn("Close the game", server.update_now("check"))
+        check.assert_not_called()
+
     def test_rollback_needs_a_finished_update_kept(self):
         with (mock.patch.object(server, "VERSION", "abc1234"), mock.patch.object(server.update, "can_roll_back", return_value=False),
+              mock.patch.object(server, "running_window", return_value=0), mock.patch.dict(server.STREAM, on=False),
               mock.patch.object(server.update, "rollback") as rollback, mock.patch.object(server.threading, "Timer") as timer):
             self.assertIn("no earlier version", server.update_now("rollback"))
         rollback.assert_not_called()

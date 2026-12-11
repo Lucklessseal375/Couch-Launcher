@@ -144,6 +144,9 @@ def rollback(root):
     except (OSError, ValueError):
         return False
     backup = cache / "previous"
+    if not backup.is_dir():  # without the old files, "rolling back" would only relabel the new ones
+        log.warning("can't roll back: the kept files are gone")
+        return False
     for f in backup.rglob("*"):
         if f.is_file():
             shutil.copy2(f, root / f.relative_to(backup))
@@ -160,7 +163,9 @@ def rollback(root):
 def can_roll_back(root):
     """Whether the last update finished and its replaced files are still kept."""
     try:
-        return json.loads((root / "couch-remote" / "cache" / "previous.json").read_text(encoding="utf-8")).get("done") is True
+        cache = root / "couch-remote" / "cache"
+        return (json.loads((cache / "previous.json").read_text(encoding="utf-8")).get("done") is True
+                and (cache / "previous").is_dir())
     except (OSError, ValueError):
         return False
 

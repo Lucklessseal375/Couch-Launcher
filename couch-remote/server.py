@@ -172,28 +172,13 @@ def undo_mode():
 
 
 def display_place():
-    return "stream" if STREAM["on"] else "tv"
+    """Which saved modes apply: "display_stream" while streaming (the phone or laptop wants its own), else "display" (the TV).
+    Two keys, not one dict per game, so an older Couch after a rollback still reads the TV's."""
+    return "display_stream" if STREAM["on"] else "display"
 
 
 def game_mode(key):
-    return load_choices()["display"].get(key, {}).get(display_place())
-
-
-def display_profiles(saved):
-    profiles = {}
-    for key, modes in saved.items():
-        if isinstance(modes, list):
-            modes = {"tv": modes}
-        if not isinstance(modes, dict):
-            continue
-        valid = {}
-        for place in ("tv", "stream"):
-            mode = modes.get(place)
-            if isinstance(mode, list) and len(mode) == 3 and all(type(x) is int and x > 0 for x in mode):
-                valid[place] = mode
-        if valid:
-            profiles[key] = valid
-    return profiles
+    return load_choices()[display_place()].get(key)
 
 
 def set_game_mode(key, mode=None, *, place=None):
@@ -204,16 +189,10 @@ def set_game_mode(key, mode=None, *, place=None):
     with CHOICES_LOCK:
         c = load_choices()
         place = place or display_place()
-        modes = c["display"].get(key, {})
         if mode:
-            mode = valid_mode(mode)
-            modes[place] = list(mode)
+            c[place][key] = list(valid_mode(mode))
         else:
-            modes.pop(place, None)
-        if modes:
-            c["display"][key] = modes
-        else:
-            c["display"].pop(key, None)
+            c[place].pop(key, None)
         save_choices(c)
     log.info("display mode for %s: %s", key, display.label(*mode) if mode else "the desktop's")
 
@@ -401,7 +380,7 @@ def remove_app(app_id):
         if len(left) == len(c["added"]):
             raise ValueError("Only apps you added can be removed")
         c["added"] = left
-        for k in ("played", "names", "art", "display", "game_audio"):
+        for k in ("played", "names", "art", "display", "display_stream", "game_audio"):
             c[k].pop(app_id, None)
         for k in ("hidden", "pinned", "app_order", "hidden_apps"):
             c[k] = [x for x in c[k] if x != app_id]
@@ -551,7 +530,8 @@ def load_choices():
             "added": [a for a in field("added", []) if isinstance(a, dict)],
             "app_order": [str(x) for x in field("app_order", [])],
             "hidden_apps": [str(x) for x in field("hidden_apps", [])],
-            "display": display_profiles(field("display", {})),
+            "display": {k: v for k, v in field("display", {}).items() if isinstance(v, list) and len(v) == 3},
+            "display_stream": {k: v for k, v in field("display_stream", {}).items() if isinstance(v, list) and len(v) == 3},
             "game_audio": {k: v for k, v in field("game_audio", {}).items() if isinstance(v, dict) and v.get("id")}}
 
 
@@ -3180,6 +3160,8 @@ def update_now(action):
     Returns what to tell the person; restarts Couch a moment later when files changed."""
     if VERSION == "dev":
         return "This is the main copy: it doesn't update itself."
+    if running_window() or RUNNING.get("launch_phase") == "waiting" or STREAM["on"]:  # a restart would lose the game's tracking
+        return "Close the game and end any stream first."
     with UPDATE_LOCK:
         if action == "rollback":
             changed = update.can_roll_back(ROOT.parent) and update.rollback(ROOT.parent)
@@ -3450,8 +3432,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"available": bluetooth.available(),
                                        "paired": bluetooth.paired() if bluetooth.available() else []})
             if path == "/api/display" and kind == "local":  # □ → Display mode: what the TV offers, and each game's
-                return self.send_json({"now": list(display.current()), "saved": load_choices()["display"],
-                                       "place": display_place(),
+                place = display_place()
+                return self.send_json({"now": list(display.current()), "saved": load_choices()[place],
+                                       "place": "stream" if place == "display_stream" else "tv",
                                        "gameAudio": load_choices()["game_audio"],
                                        "modes": [{"mode": list(m), "label": display.label(*m)}
                                                  for m in display.choices(display.modes(), display.current())]})
@@ -3664,7 +3647,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/display" and kind == "local":  # {"action": "try"|"keep"|"undo"|"clear", "mode", "key"}
                 a = b.get("action")
                 place = display_place()
-                if a in ("try", "keep", "clear") and b.get("place", place) != place:
+                if a in ("try", "keep", "clear") and b.get("place", "tv") != ("stream" if place == "display_stream" else "tv"):
                     raise ValueError("The display changed. Open Display and sound again.")
                 if a == "try":
                     try_mode(b.get("mode") or [])

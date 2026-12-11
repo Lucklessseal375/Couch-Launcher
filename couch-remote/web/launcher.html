@@ -2228,7 +2228,7 @@ const modeLabel = ([w, h, hz]) => `${{ "3840x2160": "4K", "2560x1440": "1440p", 
 const sameMode = (a, b) => !!a && !!b && a.join() === b.join();
 async function avMenu(g) {
   let d; try { d = await api("/api/display"); } catch { return toast("Couch isn't responding. Try again in a moment."); }
-  const mode = d.saved[g.key]?.[d.place], out = d.gameAudio[g.key];
+  const mode = d.saved[g.key], out = d.gameAudio[g.key];
   choose(`${g.title || g.name}: display and sound`, d.place === "stream" ? "While streaming" : "On the TV", [
     { label: "Display mode", icon: "tv", sub: mode ? modeLabel(mode) : "Same as the desktop", fn: () => displayMenu(g) },
     { label: "Sound output", icon: "speaker", sub: out ? out.name : "The PC's usual output", fn: () => soundMenu(g, out) },
@@ -2252,7 +2252,7 @@ async function soundMenu(g, out) {
 async function displayMenu(g) {
   const name = g.title || g.name;
   let d; try { d = await api("/api/display"); } catch { return toast("Couch isn't responding. Try again in a moment."); }
-  const saved = d.saved[g.key]?.[d.place];
+  const saved = d.saved[g.key];
   choose(`Display for ${name}`, d.place === "stream" ? "While streaming" : "On the TV", [
     ...d.modes.map(m => ({ label: m.label, sub: sameMode(m.mode, saved) ? "Chosen for this game" : sameMode(m.mode, d.now) ? "The desktop's" : "",
                            check: sameMode(m.mode, saved), fn: () => tryMode(g, m, d.place) })),
@@ -2969,9 +2969,10 @@ function onPad(a) {
 let padStream = null;  // the open /api/events request
 async function listenPad() {
   for (;;) {
-    padStream = new AbortController();
+    const mine = new AbortController();
     try {
-      const r = await fetch("/api/events", { headers: { "X-Couch": "1" }, signal: padStream.signal });
+      const r = await fetch("/api/events", { headers: { "X-Couch": "1" }, signal: mine.signal });
+      const old = padStream; padStream = mine; old?.abort();  // the new one is registered first: no press falls between
       const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
       let buf = "";
       for (;;) {
@@ -2985,13 +2986,14 @@ async function listenPad() {
         }
       }
     } catch {}
-    if (!padStream.signal.aborted) await new Promise(r => setTimeout(r, 2000)); // server restarting; try again
+    if (mine.signal.aborted) return;  // a newer stream took over
+    await new Promise(r => setTimeout(r, 2000)); // server restarting; try again
   }
 }
 if (!PREVIEW) {
   listenPad();  // presses go to the newest listener: a preview must never take them from the TV
   // a copy that comes to the front subscribes again, so the TV takes presses back from a second tab once Couch is in front
-  addEventListener("focus", () => padStream?.abort());
+  addEventListener("focus", () => listenPad());
 }
 
 // Fallback when the server can't read the controller (pygame missing): the browser's Gamepad API with the
