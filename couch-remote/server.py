@@ -2275,6 +2275,28 @@ def launcher_in_front():
     return bool(fg) and window_title(fg).startswith(LAUNCHER_TITLE)
 
 
+LOW_WARNED = [0.0]  # when the low battery note last showed over a game
+
+
+def newly_low(old, new):
+    """Has another controller just run low? Both are pad_status_for() strings."""
+    def count(status):
+        return sum(level in ("low", "empty") for level in status[4:].split(","))
+    return count(new) > count(old)
+
+
+def warn_low_battery():
+    """Shows lowbattery.py's corner note over a game or app (Couch has its own). At most once in 10 minutes: a level
+    can flicker between two steps."""
+    if launcher_in_front() or time.time() - LOW_WARNED[0] < 600:
+        return
+    LOW_WARNED[0] = time.time()
+    try:
+        subprocess.Popen([sys.executable, str(ROOT / "lowbattery.py")], creationflags=0x08000000)
+    except OSError as e:  # the controller must keep working without it
+        log.warning("the low battery note didn't start: %s", e)
+
+
 REMOTE_PAD = {"up": "up", "down": "down", "left": "left", "right": "right", "enter": "a", "escape": "b"}
 
 
@@ -2517,6 +2539,8 @@ def _controller_loop():
             if s != PAD_STATUS:
                 if any(lv in ("low", "empty") for lv in s[4:].split(",")):
                     rumble("low")
+                if newly_low(PAD_STATUS, s):
+                    warn_low_battery()
                 PAD_STATUS = s
                 emit(s)
         if LIGHT[0] and LIGHT[0] != lit:  # the light bar colour the launcher asked for, on every controller
