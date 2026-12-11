@@ -16,9 +16,12 @@ python -m pip install pygame
 ```
 
 ## Launcher (TV)
+- **Low controller battery in a game or app** (about 15% on a DualSense): a small silent note sits in the top right corner for 4 seconds, at most once in 10 minutes. Exclusive-fullscreen games hide it (use borderless).
+- **PS + △ (in any game or app):** on-screen keyboard; nothing else opens it. ✕ types, □ deletes (hold to keep deleting), △ space, L1 shift (twice: caps lock), L2 symbols, right stick moves the text cursor, R3 moves the keyboard to the top or bottom, R1 next box, R2 enter (and close), ○ closes. A game still sees the controller while it’s open, and exclusive-fullscreen games hide it (use borderless).
 - **D-pad / left stick:** move · **✕:** select · **○:** back · **△:** phone QR code · **□ on a game:** Details (Play, Pin to front, Hide) · **△:** Search (on-screen keyboard, or type on the phone) · **L1/R1:** previous/next row · **Options:** Menu (audio output, sound settings, phone remote, power)
 - The server reads the controller itself, so it works with or without Steam running. Steam only starts when you pick Big Picture or a Steam game.
 - **PS button:** brings the launcher back when Steam isn't running (Steam keeps it for itself when it is).
+- **Hold L1 and R1 together** for about a second to get back to Couch even when Steam takes the PS button. Couch selects Resume if it has a running game or app.
 - Arrow keys / Enter / Esc and the mouse work too.
 - Rows: **Now playing** (Resume / Close, while something you started is open), **Apps** (game stores), **Games** (GTA V Enhanced + installed Steam games, pinned first, then most recently played), **PC** (phone remote, audio output, menu sounds, hidden games, sleep, restart, shut down, desktop). Store tiles show each app's real icon, taken from its program on this PC; Steam games show hours played.
 - When you start something, a Starting screen (the game's art and the spinning steel ball) stays up until its window appears (no black flash); ○ hides it. Then that window gets focus so the controller works there right away. Quit it and you're back on the launcher.
@@ -33,8 +36,9 @@ python -m pip install pygame
 ## Phone remote
 On the launcher, press △ (or open **Phone remote**) and scan the QR code. The phone has to be on the same Wi-Fi.
 - **Remote:** D-pad, OK/Back, volume, audio output, play/pause
-- **Touchpad:** drag to move the mouse, tap to click, two-finger tap to right-click, two-finger drag to scroll, and a text box for typing on the PC
-- **Apps:** start apps and games
+- **Keyboard:** open a text field in the game or app, then type and tap Send. The phone QR code opens this tab directly. Use your phone browser’s **Add to Home Screen** or **Create shortcut** on the Keyboard tab to save a one-tap shortcut.
+- **Touchpad:** drag to move the mouse, tap to click, two-finger tap to right-click, and two-finger drag to scroll.
+- **Apps:** start Couch tiles or games, or search **All Windows apps** to open a program from the PC’s Start menu. Claude, OpenCode, and ChatGPT appear as shortcuts when installed.
 - **Power:** show the launcher, close the app in front, sleep, restart, shut down
 
 ## Settings

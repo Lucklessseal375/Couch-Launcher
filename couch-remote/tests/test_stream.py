@@ -48,6 +48,7 @@ class Stream(unittest.TestCase):
 class SunshineLog(unittest.TestCase):
     def setUp(self):
         server.STREAM.update(on=False, device="")
+        server.STREAM_PHASE[0] = "ready"
         self.addCleanup(server.STREAM.update, on=False, device="")
         p = mock.patch.object(server, "emit")
         p.start()
@@ -67,6 +68,16 @@ class SunshineLog(unittest.TestCase):
     def test_other_lines_change_nothing(self):
         server.sunshine_events("Info: Gamepad 0 will be Xbox 360 controller (default)\n")
         self.assertIs(server.STREAM["on"], False)
+
+    def test_recovery_uses_the_latest_event_and_ignores_connections_before_host_restart(self):
+        self.assertEqual(server.stream_log_phase("Info: CLIENT CONNECTED\nInfo: CLIENT DISCONNECTED\n"
+                                                 "Info: CLIENT CONNECTED\n"), "playing")
+        self.assertEqual(server.stream_log_phase("Info: CLIENT CONNECTED\nInfo: Vibepollo version: 2.18.9\n"), "ready")
+
+    def test_connecting_promotes_to_playing_on_client_connection(self):
+        server.set_stream(True, "Apple TV", "connecting")
+        server.sunshine_events("Info: CLIENT CONNECTED\n")
+        self.assertEqual(server.STREAM_PHASE[0], "playing")
 
 
 class VibepolloOrSunshine(unittest.TestCase):

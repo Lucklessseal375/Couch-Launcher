@@ -33,6 +33,6 @@ On the living-room TV, Couch's PC row has a **Streaming** tile: it shows whether
 
 ## Known limits
 - **Adaptive triggers don't reach the Apple TV.** The PC sees a PS5 controller, but the Apple TV Moonlight app doesn't apply trigger effects. Playing on the PC with the controller connected to it directly doesn't go through Vibepollo at all.
-- If Couch restarts during a stream, it forgets that a stream is on until the next one starts (the header pill and the audio stand-down come back then).
+- If Couch restarts while the streaming host stays running, it reads the host log to recover the connection state and remembers the last screen's name. If Moonlight disconnects while the host session stays open, reopen Couch in Moonlight to rejoin. Choosing Quit App ends that session.
 - Sound and picture quality depend on your Wi-Fi. A wired connection on the PC, the Apple TV, or both helps most.
 - The living-room TV shows the same picture during a stream; turn it off if you like.

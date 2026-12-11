@@ -12,7 +12,7 @@ EXE = {EPIC: "epicgameslauncher.exe", SIGNIN: "socialclubhelper.exe", GAME: "gta
 
 
 class CoverStoreLaunchers(unittest.TestCase):
-    def run_launch(self, timeline, titles, is_game=True, foreground=lambda t: COUCH, before=(), fullscreen=False, exe=""):
+    def run_launch(self, timeline, titles, is_game=True, foreground=lambda t: COUCH, before=(), fullscreen=False, exe="", stay_home=False):
         """timeline: {second: window that appears then}. Returns [(second, window focused)]."""
         clock, shown, focused = [0.0], [], []
 
@@ -22,7 +22,8 @@ class CoverStoreLaunchers(unittest.TestCase):
                 if clock[0] >= at and h not in shown:
                     shown.append(h)
 
-        server.RUNNING.update(name="GTA", windows=[], game_seen=False, is_game=is_game, fullscreen=fullscreen, exe=exe)
+        server.RUNNING.update(name="GTA", windows=[], game_seen=False, is_game=is_game, fullscreen=fullscreen, exe=exe,
+                              launch_id="test", launch_phase="waiting", stay_home=stay_home)
         self.filled = []
         with mock.patch.object(server.time, "time", lambda: clock[0]), \
                 mock.patch.object(server.time, "sleep", sleep), \
@@ -35,9 +36,15 @@ class CoverStoreLaunchers(unittest.TestCase):
                 mock.patch.object(server, "borderless_fullscreen", self.filled.append), \
                 mock.patch.object(server, "load_choices", return_value={"took": {}}), \
                 mock.patch.object(server, "save_choices") as save:  # never the real choices.json
-            server.focus_what_opens(list(before))
+            server.focus_what_opens(list(before), "test")
         self.saved = save.call_args[0][0]["took"] if save.called else None
         return focused
+
+    def test_home_keeps_focus_but_records_the_game_for_resume(self):
+        focused = self.run_launch({2: EPIC, 4: GAME}, lambda h, t: "GTA", stay_home=True)
+        self.assertEqual(focused, [])
+        self.assertIn(GAME, server.RUNNING["windows"])
+        self.assertEqual(server.RUNNING["launch_phase"], "ready")
 
     def test_auto_sign_in_never_shows_a_launcher(self):
         title = lambda h, t: "Rockstar Games - Sign In" if t < 10 else "Rockstar Games Launcher"

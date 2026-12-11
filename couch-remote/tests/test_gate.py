@@ -14,8 +14,8 @@ server = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(server)
 
 
-def call(host, port, path, headers=None):
-    req = urllib.request.Request(f"http://{host}:{port}{path}", headers=headers or {})
+def call(host, port, path, headers=None, body=None):
+    req = urllib.request.Request(f"http://{host}:{port}{path}", headers=headers or {}, data=body)
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
             return r.status
@@ -51,6 +51,22 @@ class GateTest(unittest.TestCase):
         if not self.lan:
             self.skipTest("no LAN address")
         self.assertEqual(call(self.lan, self.port, "/api/events", {"X-Couch": "1"}), 404)
+
+    def test_phone_can_launch_only_registered_start_menu_programs(self):
+        if not self.lan:
+            self.skipTest("no LAN address")
+        headers = {"X-Couch": "1", "Content-Type": "application/json"}
+        with mock.patch.object(server, "STARTED", 0), \
+                mock.patch.object(server.apps_added, "start_apps", return_value=[("OpenCode", "ai.opencode.desktop")]), \
+                mock.patch.object(server, "visible_windows", return_value=[]), \
+                mock.patch.object(server, "RUNNING", {}), mock.patch.object(server, "WATCHER"), \
+                mock.patch.object(server, "focus_what_opens"), mock.patch.object(server, "rumble"), \
+                mock.patch.object(server, "load_choices", return_value={"took": {}}), \
+                mock.patch.object(server.subprocess, "Popen") as start:
+            self.assertEqual(call(self.lan, self.port, "/api/launch", headers, b'{"program":"unlisted.exe"}'), 400)
+            start.assert_not_called()
+            self.assertEqual(call(self.lan, self.port, "/api/launch", headers, b'{"program":"ai.opencode.desktop"}'), 200)
+            self.assertEqual(start.call_args.args[0][1], r"shell:AppsFolder\ai.opencode.desktop")
 
 
 class VdfTest(unittest.TestCase):

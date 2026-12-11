@@ -11,6 +11,7 @@
     {"id": "applemusic", "meta": "Your music and playlists", "name": "Apple Music", "kind": "web", "target": "https://music.apple.com/us/home", "tv": true, "tv_script": "applemusic.js", "color": "#fa233b"}
   ],
   "games": [
+    {"id": "aot3", "name": "Attack on Titan 3", "kind": "exe", "target": "C:\\Attack on Titan 3\\AOT3.exe", "meta": "Local installation", "art": "/img/aot3-poster.jpg", "hero": "/img/aot3-hero.jpg"},
     {"id": "roblox", "name": "Roblox", "kind": "url", "target": "roblox:", "meta": "Roblox Player", "art": "/img/roblox.png"},
     {"id": "gta5", "name": "GTA V Enhanced", "kind": "url", "target": "com.epicgames.launcher://apps/b0cd075465c44f87be3b505ac04a2e46%3A122e5e90b7b8424d930be8bc1a7e05fb%3A8769e24080ea413b8ebca3f1b8c50951?action=launch&silent=true", "art": "/img/gta5-poster.jpg", "hero": "/img/gta5-hero.jpg", "meta": "Epic Games", "rockstar": true, "needs": "D:\\GTAVEnhanced"}
   ],

@@ -29,6 +29,7 @@ import apps_added  # noqa: E402
 import audio  # noqa: E402
 import bluetooth  # noqa: E402
 import display  # noqa: E402
+import osk  # noqa: E402
 import padspeaker  # noqa: E402
 import update  # noqa: E402
 
@@ -469,6 +470,7 @@ def load_choices():
             "played": dict(d.get("played", {})), "took": dict(d.get("took", {})),
             "names": dict(d.get("names", {})), "art": dict(d.get("art", {})),  # your own titles and art, by game key
             "sleep_idle": int(d.get("sleep_idle", 0) or 0), "swap": bool(d.get("swap", False)),
+            "stream_device": str(d.get("stream_device") or "")[:40],
             "added": [a for a in d.get("added", []) if isinstance(a, dict)],  # app tiles added from the launcher
             "app_order": [str(x) for x in d.get("app_order", [])],  # the Apps row as you arranged it (□ → Move)
             "hidden_apps": [str(x) for x in d.get("hidden_apps", [])],
@@ -586,6 +588,7 @@ def set_audio(device_id):
 
 
 STREAM = {"on": False, "device": ""}  # a Moonlight stream through Vibepollo (or Sunshine), as told by stream.cmd (prep commands)
+STREAM_PHASE = ["ready"]
 
 
 LAST_DEVICE = ["another screen"]  # the device the last stream went to, for a reconnect Sunshine doesn't announce
@@ -617,11 +620,12 @@ def keep_awake(on, why=""):
         AWAKE[0] = None
 
 
-def set_stream(on, device=""):
+def set_stream(on, device="", phase=None):
     """Sunshine says a stream started or ended. The page shows it, and the audio-keeper stands down meanwhile."""
     STREAM.update(on=bool(on), device=(device.strip() or "another screen")[:40] if on else "")
     if on:
         LAST_DEVICE[0] = STREAM["device"]
+    STREAM_PHASE[0] = phase or ("playing" if on else "ready")
     keep_awake(bool(on), f"Streaming to {STREAM['device']}")
     log.info("stream: %s", f"on ({STREAM['device']})" if on else "off")
     emit("stream:" + (STREAM["device"] if on else "off"))
@@ -639,28 +643,40 @@ def stream_log():
     return max((p for p in logs if p.exists()), key=mtime, default=None)
 
 
+def stream_log_phase(text):
+    phase = None
+    for line in text.splitlines():
+        if "CLIENT CONNECTED" in line:
+            phase = "playing"
+        elif "CLIENT DISCONNECTED" in line:
+            phase = "disconnected"
+        elif "Starting Sunshine version" in line or "Sunshine version:" in line or "Vibepollo version:" in line:
+            phase = "ready"
+    return phase
+
+
 def sunshine_events(text):
     """New lines of Sunshine's log: Moonlight leaving without Quit App runs no Undo command, and rejoining a session
     that's still open runs no Do command, so the connect/disconnect lines keep the stream state right."""
-    for line in text.splitlines():
-        if "CLIENT DISCONNECTED" in line and STREAM["on"]:
-            set_stream(False)
-        elif "CLIENT CONNECTED" in line and not STREAM["on"]:
-            set_stream(True, LAST_DEVICE[0])
+    phase = stream_log_phase(text)
+    if phase and phase != STREAM_PHASE[0]:
+        set_stream(phase == "playing", LAST_DEVICE[0], phase)
 
 
 def watch_sunshine():
-    """Read the host's log as it grows (read-only), from its end at start-up; a new or shorter log is read from the top."""
+    """Recover the latest connection state, then follow the log as it grows."""
     path = pos = None
     while True:
-        time.sleep(3)
         try:
             new = stream_log()
             if new is None:
+                time.sleep(3)
                 continue
             size = new.stat().st_size
             if path is None:
-                path, pos = new, size
+                path, pos = new, max(0, size - 128 * 1024)
+                if sunshine_status() != "running":
+                    pos = size
             elif new != path or size < pos:
                 path, pos = new, 0
             if size > pos:
@@ -671,6 +687,7 @@ def watch_sunshine():
                 sunshine_events(chunk.decode("utf-8", errors="ignore"))
         except OSError:
             pass  # no Sunshine (yet): keep checking
+        time.sleep(3)
 
 
 SUNSHINE_CRED = Path(__file__).resolve().parent / "cache" / "sunshine.cred"  # git-ignored (cache/)
@@ -870,7 +887,8 @@ def art_file(appid, kind="poster"):
         for p in (folder / str(appid) / n, folder / f"{appid}_{n}"):
             if p.exists():
                 return p
-    return None
+    bundled = WEB / "img" / f"steam-{appid}-{kind}.jpg"
+    return bundled if bundled.is_file() else None
 
 
 # ---------------------------------------------------------------- Win32 input
@@ -925,7 +943,8 @@ def _send(inputs):
 
 def _key(vk, up=False, ext=False):
     i = INPUT(type=1)
-    i.u.ki = KEYBDINPUT(wVk=vk, wScan=0, dwFlags=(KEYUP if up else 0) | (EXTENDED if ext else 0), time=0, dwExtraInfo=0)
+    # the scan code too: many games read only that
+    i.u.ki = KEYBDINPUT(wVk=vk, wScan=user32.MapVirtualKeyW(vk, 0), dwFlags=(KEYUP if up else 0) | (EXTENDED if ext else 0), time=0, dwExtraInfo=0)
     return i
 
 
@@ -1303,6 +1322,52 @@ def tv_keyboard(pid, action):
     return True
 
 
+OSK = [None]  # (window process, state, pid it's over) while Couch's own keyboard (osk.py) is open
+
+
+def app_keyboard(action):
+    """PS + △ ("keyboard") opens Couch's keyboard over any game or app, and nothing else does; while it's open it
+    takes the controller. True if it took the button."""
+    pid = window_pid(user32.GetForegroundWindow())
+    if OSK[0] and (action == "home" or pid != OSK[0][2] or OSK[0][0].poll() is not None):
+        close_keyboard()
+    if not OSK[0]:
+        if action != "keyboard" or launcher_in_front():  # Couch has its own keyboard
+            return False
+        try:
+            window = subprocess.Popen([sys.executable, str(ROOT / "osk.py")], stdin=subprocess.PIPE, text=True,
+                                      creationflags=0x08000000)
+        except OSError as e:  # the controller must keep working without it
+            log.warning("the on-screen keyboard didn't start: %s", e)
+            return True
+        OSK[0] = (window, osk.new_state(), pid)
+    else:
+        text, key, close = osk.handle(OSK[0][1], action)
+        if text:
+            type_text(text)
+        elif key:
+            press(key)
+        if close:
+            close_keyboard()
+            return True
+    proc, state, _ = OSK[0]
+    try:
+        proc.stdin.write(json.dumps(state | {"swap": SWAP[0]}) + "\n")  # so the hints show the right buttons
+        proc.stdin.flush()
+    except OSError:  # its window just closed
+        close_keyboard()
+    return True
+
+
+def close_keyboard():
+    proc = OSK[0][0]
+    OSK[0] = None
+    try:
+        proc.stdin.close()  # the window closes itself
+    except OSError:
+        pass
+
+
 def edge_tv(url, profile, script=None):
     """Opens a TV site in Edge as a TV and keeps the DevTools session open until the window closes.
     With script (apps.json "tv_script"), a normal site keeps its desktop identity and gets that script to make it
@@ -1666,7 +1731,7 @@ def keep_behind(exe, is_game, game_seen):
     return is_game and not game_seen and exe in LAUNCHER_EXES - {"steam.exe", "steamwebhelper.exe"}
 
 
-def focus_what_opens(before):
+def focus_what_opens(before, launch_id):
     """Windows won't give focus to a window our background process started (Steam, a game...), so the
     controller wouldn't reach it. Focus each new window as it appears. The windows are also remembered for
     Resume / Close game, so keep watching until the game's own window shows up: store launchers (Epic, then
@@ -1683,11 +1748,15 @@ def focus_what_opens(before):
         RUNNING["windows"] += mine
         if RUNNING.get("fullscreen"):
             borderless_fullscreen(mine[0])
-        focus_window(mine[0])
+        RUNNING["launch_phase"] = "ready"
+        if not RUNNING.get("stay_home"):
+            focus_window(mine[0])
         return
-    while time.time() - t0 < 180 and RUNNING["name"] == name:  # a newer launch takes over
+    while time.time() - t0 < 180 and RUNNING.get("launch_id") == launch_id:
         time.sleep(0.5)
-        if behind:
+        if RUNNING.get("launch_id") != launch_id:
+            return
+        if behind and not RUNNING.get("stay_home"):
             for h, since in list(behind.items()):
                 if time.time() - since > 15 and re.search(r"sign.?in|log.?in", window_title(h), re.I):
                     log.info("%s is asking to sign in; showing it", window_exe(h))
@@ -1711,17 +1780,18 @@ def focus_what_opens(before):
             show = [h for h in new if h not in hide]
             for h in hide:
                 behind[h] = time.time()
-            if show:
+            if show and not RUNNING.get("stay_home"):
                 if RUNNING.get("fullscreen"):  # apps.json "fullscreen": true (Stremio opens in a normal window)
                     borderless_fullscreen(show[0])
                 focus_window(show[0])
-            elif find_launcher():
+            elif not RUNNING.get("stay_home") and find_launcher():
                 focus_window(find_launcher())
-            if any(window_exe(h) not in LAUNCHER_EXES for h in new):
+            if not RUNNING.get("is_game") or any(window_exe(h) not in LAUNCHER_EXES for h in new):
+                RUNNING["launch_phase"] = "ready"
                 if not last:  # how long a launch takes from the press; the Starting screen shows it next time
                     took = time.time() - t0
                     log.info("%s window after %.0f s (%s)", name, took,
-                             next(window_exe(h) for h in new if window_exe(h) not in LAUNCHER_EXES))
+                             next((window_exe(h) for h in new if window_exe(h) not in LAUNCHER_EXES), window_exe(new[0])))
                     with CHOICES_LOCK:
                         c = load_choices()
                         c["took"][name] = int(round(took / 5) * 5) or 5  # "about": to the nearest 5 s
@@ -1730,6 +1800,8 @@ def focus_what_opens(before):
                 RUNNING["game_seen"] = RUNNING.get("is_game", False)  # an app tile (Big Picture) stays "running" itself
         elif last and time.time() - last > 10:
             return
+    if RUNNING.get("launch_id") == launch_id and RUNNING.get("launch_phase") == "waiting":
+        RUNNING["launch_phase"] = "unconfirmed"
 
 
 def close_launcher():
@@ -1956,7 +2028,48 @@ def app_icon(app_id):
 LISTENERS = []  # one queue per open launcher page
 LISTENERS_LOCK = threading.Lock()
 PAD_STATUS = "pad:none"  # last controller/battery state sent to the launcher; new pages get it on connect
-PADS = []  # [{"name", "level"}] of the connected controllers, as the controller loop last saw them
+PADS = []  # connected SDL instances and their latest battery state
+PAD_SELECTED = [None]  # None lets either controller navigate Couch
+PAD_LAST_USED = [None]
+
+
+def controller_input():
+    pads = list(PADS)
+    connected = {p["id"] for p in pads}
+    selected = PAD_SELECTED[0]
+    if selected not in connected:
+        selected = None
+    active = selected if selected is not None else PAD_LAST_USED[0]
+    if active not in connected:
+        active = pads[0]["id"] if len(pads) == 1 else None
+    return {"pads": pads, "selected": selected, "active": active}
+
+
+def allows_launcher_pad(instance, selected):
+    return selected is None or instance == selected
+
+
+def virtual_controller(name, path):
+    """Check the Windows device tree because a streamed DualSense can use Sony's own HID IDs."""
+    tags = ("vigem", "vibeshine", "virtualgamepad", "virtual gamepad")
+    if any(tag in (name + path).lower() for tag in tags):
+        return True
+    # SDL's Windows HID interface path consists of three instance components followed by the interface GUID.
+    parts = path[4:].split("#")
+    if len(parts) < 4 or not path.startswith("\\\\?\\"):
+        return False
+    cfg = ctypes.WinDLL("cfgmgr32")
+    node = wintypes.DWORD()
+    if cfg.CM_Locate_DevNodeW(ctypes.byref(node), ctypes.c_wchar_p("\\".join(parts[:3])), 0):
+        return False
+    instance = ctypes.create_unicode_buffer(512)
+    for _ in range(10):
+        if not cfg.CM_Get_Device_IDW(node, instance, len(instance), 0):
+            if any(tag in instance.value.lower() for tag in tags):
+                return True
+        if cfg.CM_Get_Parent(ctypes.byref(node), node, 0):
+            break
+    return False
 # True once the server reads the controller, False if it can't (then the page uses the Gamepad API).
 # None while it's still starting: the page must not fall back then, or both read the pad (seen at logon).
 PAD_READER = None
@@ -2081,6 +2194,43 @@ def network():
     except (OSError, subprocess.SubprocessError):
         out = ""
     return parse_wlan(out)
+
+
+LATENCY_LOCK = threading.Lock()
+LATENCY_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$internet = '1.1.1.1'
+$route = @(Find-NetRoute -RemoteIPAddress $internet)
+$gateway = $route[1].NextHop
+$routerRoute = if ($gateway -and $gateway -ne '0.0.0.0') { @(Find-NetRoute -RemoteIPAddress $gateway)[0] }
+$ping = New-Object System.Net.NetworkInformation.Ping
+function Measure-Pings([string]$address) {
+    if ($address -and $address -ne '0.0.0.0') {
+        for ($i = 0; $i -lt 5; $i++) {
+            try {
+                $reply = $ping.Send($address, 750)
+                if ($reply.Status -eq 'Success') { [int]$reply.RoundtripTime } else { $null }
+            } catch { $null }
+            if ($i -lt 4) { Start-Sleep -Milliseconds 120 }
+        }
+    }
+}
+try {
+    @{
+        router = @{ target = $gateway; adapter = $routerRoute.InterfaceAlias; source = $routerRoute.IPAddress; samples = @(Measure-Pings $gateway) }
+        internet = @{ target = $internet; adapter = $route[0].InterfaceAlias; source = $route[0].IPAddress; samples = @(Measure-Pings $internet) }
+    } | ConvertTo-Json -Compress
+} finally { $ping.Dispose() }
+"""
+
+
+def latency_test():
+    """Only probe the Windows route's next hop and a fixed public target."""
+    result = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", LATENCY_SCRIPT],
+                            capture_output=True, text=True, encoding="utf-8-sig", check=True, timeout=15,
+                            creationflags=0x08000000)
+    return json.loads(result.stdout)
 
 
 def media_list():
@@ -2226,6 +2376,31 @@ def launcher_in_front():
     return bool(fg) and window_title(fg).startswith(LAUNCHER_TITLE)
 
 
+LOW_WARNED = [0.0]  # when the low battery note last showed over a game
+
+
+def newly_low(old, new):
+    """Has another controller just run low? Both are pad_status_for() strings. One that was low on charge ("low+")
+    counts as already low: the charge reading drops out now and then, and it's still on its cable."""
+    def low(status):
+        return [level for level in status[4:].split(",") if level.rstrip("+") in ("low", "empty")]
+    now = low(new)
+    return len(now) > len(low(old)) and any(not level.endswith("+") for level in now)
+
+
+def warn_low_battery():
+    """Shows lowbattery.py's corner note over a game or app (Couch has its own). At most once in 10 minutes: a level
+    can flicker between two steps."""
+    if launcher_in_front() or time.time() - LOW_WARNED[0] < 600:
+        return
+    LOW_WARNED[0] = time.time()
+    try:
+        subprocess.Popen([sys.executable, str(ROOT / "lowbattery.py")], creationflags=0x08000000)
+    except OSError as e:  # the controller must keep working without it
+        log.warning("the low battery note didn't start: %s", e)
+
+
+
 REMOTE_PAD = {"up": "up", "down": "down", "left": "left", "right": "right", "enter": "a", "escape": "b"}
 
 
@@ -2331,6 +2506,9 @@ def _controller_loop():
     sdl.SDL_GameControllerGetJoystick.argtypes, sdl.SDL_GameControllerGetJoystick.restype = (ctypes.c_void_p,), ctypes.c_void_p
     sdl.SDL_JoystickCurrentPowerLevel.argtypes, sdl.SDL_JoystickCurrentPowerLevel.restype = (ctypes.c_void_p,), ctypes.c_int
     sdl.SDL_GameControllerName.argtypes, sdl.SDL_GameControllerName.restype = (ctypes.c_void_p,), ctypes.c_char_p
+    controller_path = getattr(sdl, "SDL_GameControllerPath", None)
+    if controller_path:
+        controller_path.argtypes, controller_path.restype = (ctypes.c_void_p,), ctypes.c_char_p
     sdl.SDL_GameControllerRumble.argtypes = (ctypes.c_void_p, ctypes.c_uint16, ctypes.c_uint16, ctypes.c_uint32)
     lit = None  # the colour last put on the light bars
     pads = {}
@@ -2345,31 +2523,49 @@ def _controller_loop():
                B.CONTROLLER_BUTTON_X: "x", B.CONTROLLER_BUTTON_GUIDE: "guide",  # SDL's X is the west button: □
                B.CONTROLLER_BUTTON_LEFTSHOULDER: "l1", B.CONTROLLER_BUTTON_RIGHTSHOULDER: "r1",
                B.CONTROLLER_BUTTON_START: "options", B.CONTROLLER_BUTTON_BACK: "create",  # DualSense Options, Create
+               B.CONTROLLER_BUTTON_RIGHTSTICK: "r3",  # moves the on-screen keyboard
                15: "mic"}  # DualSense mute button (SDL's MISC1)
     held = {}  # direction -> time of next repeat
-    stick = {"x": 0, "y": 0}
+    sticks = {}
     pulled = set()  # L2/R2 held past halfway: one press each pull
-    guide = {"down": False, "used": False}  # the PS button held, and whether it changed the volume meanwhile
-    dpad = set()
+    guides = {}  # controller instance -> whether its held PS button changed volume
+    shoulders = {}  # controller instance -> held shoulder buttons and chord start
+    dpads = {}
+    previous_selection = None
     log.info("controller support on")
     PAD_READER = True
     next_status = 0.0
+    pad_virtual = {}
 
     def live():  # SDL's own handles for the controllers still open; a dropped one is simply not there
         return [p for p in map(sdl.SDL_GameControllerFromInstanceID, pads) if p]
 
     def pad_status():
-        ps = live()
+        ids = [(iid, sdl.SDL_GameControllerFromInstanceID(iid)) for iid in pads]
+        ids = [(iid, p) for iid, p in ids if p]
+        ps = [p for _, p in ids]
         levels = [sdl_power_level(sdl.SDL_JoystickCurrentPowerLevel(sdl.SDL_GameControllerGetJoystick(p))) for p in ps]
-        PADS[:] = [{"name": (sdl.SDL_GameControllerName(p) or b"Controller").decode(errors="replace"), "level": lv}
-                   for p, lv in zip(ps, levels)]  # for the Controls screen
+        descriptions = []
+        for (iid, p), level in zip(ids, levels):
+            name = (sdl.SDL_GameControllerName(p) or b"Controller").decode(errors="replace")
+            if iid not in pad_virtual:
+                path = (controller_path(p) or b"").decode(errors="replace") if controller_path else ""
+                pad_virtual[iid] = virtual_controller(name, path)
+            descriptions.append({"id": iid, "name": name, "level": level,
+                                 "virtual": pad_virtual[iid]})
+        PADS[:] = descriptions
         sony = [i for i, p in enumerate(ps) if b"DualSense" in (sdl.SDL_GameControllerName(p) or b"")]
         return pad_status_for(levels, sony if sony and levels[sony[0]] != "wired" and CHARGING[0] else ())
 
     added = [0.0]  # when a controller last connected
 
-    def act(action):
+    def act(action, instance):
+        front = launcher_in_front()
+        if front and action != "home" and not allows_launcher_pad(instance, PAD_SELECTED[0]):
+            return
         LAST_PAD[0] = time.time()
+        if front and action != "home":
+            PAD_LAST_USED[0] = instance
         if SWAP[0] and action in ("a", "b"):  # ✕ and ○ swapped (Controls menu): in the launcher and apps alike
             action = "b" if action == "a" else "a"
         # A controller can report a press as it connects (waking with PS, or a streamed one appearing): from the log,
@@ -2380,15 +2576,21 @@ def _controller_loop():
             if time.time() - added[0] < 3:  # a streamed (virtual) pad reports Back as it connects: not a press
                 return log.info("ignored Create right after a controller connected")
             take_screenshot()
+        elif action not in ("mic", "guide") and app_keyboard(action):
+            pass
         elif action == "mic":  # anywhere: the PC's microphone, like a PS5's mute button
             toggle_mic()
         elif action == "guide":  # PS button: home, or from home back to the game, like a PS5
-            h = launcher_in_front() and running_window()
+            h = front and running_window()
             if h:
                 focus_window(h)
-            elif not launcher_in_front():
-                open_launcher()  # Steam's own PS-button action should be off (Steam: Settings > Controller)
-        elif launcher_in_front():
+            elif not front:
+                act("home", instance)
+        elif action == "home":
+            RUNNING["stay_home"] = True
+            open_launcher()
+            emit("home")
+        elif front:
             emit(action)
         elif TV_PIDS and (tv := window_pid(user32.GetForegroundWindow())) in TV_PIDS:
             if not tv_keyboard(tv, action) and action in TV_KEYS:
@@ -2408,51 +2610,87 @@ def _controller_loop():
                     pads[c.as_joystick().get_instance_id()] = c
                     added[0] = time.time()
                     lit = None  # give it the current colour too
+                    next_status = 0.0
                     log.info("controller connected: %s", c.name)
                 except pygame.error:
                     pass
             elif e.type == B.CONTROLLERDEVICEREMOVED:
                 pads.pop(e.instance_id, None)
-                dpad.clear()  # a direction held as it dropped would repeat forever
-                stick.update(x=0, y=0)
+                pad_virtual.pop(e.instance_id, None)
+                shoulders.pop(e.instance_id, None)
+                dpads.pop(e.instance_id, None)
+                sticks.pop(e.instance_id, None)
+                guides.pop(e.instance_id, None)
+                pulled = {key for key in pulled if key[0] != e.instance_id}
+                if PAD_SELECTED[0] == e.instance_id:
+                    PAD_SELECTED[0] = None
+                next_status = 0.0
             elif e.type == B.CONTROLLERBUTTONDOWN and e.button in buttons:
                 a = buttons[e.button]
                 if a == "guide":  # acts when released, so PS + up/down can be the PC's volume instead
-                    guide.update(down=True, used=False)
-                elif guide["down"] and a in ("up", "down"):  # PS + up/down: PC volume, anywhere (games, YouTube)
-                    guide["used"] = True
+                    guides[e.instance_id] = False
+                elif e.instance_id in guides and a in ("up", "down"):  # PS + up/down: PC volume, anywhere (games, YouTube)
+                    guides[e.instance_id] = True
                     LAST_PAD[0] = time.time()
                     press("volup" if a == "up" else "voldown")
                     press("volup" if a == "up" else "voldown")  # 4% a press; Windows shows its volume bar
+                elif e.instance_id in guides and a == "y":  # PS + △: the on-screen keyboard, in any game or app
+                    guides[e.instance_id] = True
+                    act("keyboard", e.instance_id)
+                elif a == "x" and OSK[0]:  # typing: □ deletes at once, then repeats while held
+                    act(a, e.instance_id)
+                    dpads.setdefault(e.instance_id, set()).add(a)
+                    held[a] = [time.time() + 0.38, 0]
                 elif a in ("up", "down", "left", "right"):
-                    dpad.add(a)
+                    dpads.setdefault(e.instance_id, set()).add(a)
+                elif a == "r3" and not OSK[0]:
+                    pass  # only the keyboard uses it
+                elif a in ("l1", "r1"):
+                    pressed, _ = shoulders.get(e.instance_id, (set(), None))
+                    pressed.add(a)
+                    shoulders[e.instance_id] = (pressed, time.monotonic() if len(pressed) == 2 else None)
+                    if len(pressed) == 1:
+                        act(a, e.instance_id)
                 else:
-                    act(a)
+                    act(a, e.instance_id)
             elif e.type == B.CONTROLLERBUTTONUP and e.button in buttons:
+                if buttons[e.button] in ("l1", "r1") and e.instance_id in shoulders:
+                    pressed, _ = shoulders[e.instance_id]
+                    pressed.discard(buttons[e.button])
+                    shoulders[e.instance_id] = (pressed, None)
                 if buttons[e.button] == "guide":
-                    if guide["down"] and not guide["used"]:
-                        act("guide")
-                    guide["down"] = False
-                dpad.discard(buttons[e.button])
+                    if guides.pop(e.instance_id, True) is False:
+                        act("guide", e.instance_id)
+                if e.instance_id in dpads:
+                    dpads[e.instance_id].discard(buttons[e.button])
             elif e.type == B.CONTROLLERAXISMOTION:
                 if e.axis == B.CONTROLLER_AXIS_LEFTX:
-                    stick["x"] = e.value
+                    sticks.setdefault(e.instance_id, [0, 0, 0])[0] = e.value
                 elif e.axis == B.CONTROLLER_AXIS_LEFTY:
-                    stick["y"] = e.value
+                    sticks.setdefault(e.instance_id, [0, 0, 0])[1] = e.value
+                elif e.axis == B.CONTROLLER_AXIS_RIGHTX:
+                    sticks.setdefault(e.instance_id, [0, 0, 0])[2] = e.value
                 elif e.axis in (B.CONTROLLER_AXIS_TRIGGERLEFT, B.CONTROLLER_AXIS_TRIGGERRIGHT):
                     t = "l2" if e.axis == B.CONTROLLER_AXIS_TRIGGERLEFT else "r2"
-                    if e.value > 20000 and t not in pulled:
-                        pulled.add(t)
-                        act(t)
+                    key = (e.instance_id, t)
+                    if e.value > 20000 and key not in pulled:
+                        pulled.add(key)
+                        act(t, e.instance_id)
                     elif e.value < 8000:
-                        pulled.discard(t)
+                        pulled.discard(key)
         # directions from d-pad or left stick, repeating while held
         now = time.time()
+        for instance, (pressed, began) in shoulders.items():
+            if began is not None and time.monotonic() - began >= 0.65:
+                shoulders[instance] = (pressed, None)
+                act("home", instance)
         if now >= next_status:  # battery changes slowly; check every 5 s, tell the page only on change
             next_status, s = now + 5, pad_status()
             if s != PAD_STATUS:
                 if any(lv in ("low", "empty") for lv in s[4:].split(",")):
                     rumble("low")
+                if newly_low(PAD_STATUS, s):
+                    warn_low_battery()
                 PAD_STATUS = s
                 emit(s)
         if LIGHT[0] and LIGHT[0] != lit:  # the light bar colour the launcher asked for, on every controller
@@ -2468,23 +2706,42 @@ def _controller_loop():
             for _, lo, hi, ms in due:
                 for p in live():
                     sdl.SDL_GameControllerRumble(p, int(lo * 65535), int(hi * 65535), int(ms))
-        dirs = set(dpad)
+        selected = PAD_SELECTED[0]
+        selection = selected if selected is not None and launcher_in_front() else None
+        if selection != previous_selection:
+            held.clear()
+            previous_selection = selection
+        dirs = {}
         dz = 0.6 * 32767
-        if stick["x"] < -dz: dirs.add("left")
-        if stick["x"] > dz: dirs.add("right")
-        if stick["y"] < -dz: dirs.add("up")
-        if stick["y"] > dz: dirs.add("down")
+        for instance in dpads.keys() | sticks.keys():
+            if not allows_launcher_pad(instance, selection):
+                continue
+            x, y, rx = sticks.get(instance, (0, 0, 0))
+            directions = set(dpads.get(instance, ()))
+            if not OSK[0]:
+                directions.discard("x")  # □ repeats only into the keyboard
+            elif abs(rx) > dz:  # the right stick moves the text cursor
+                directions.add("cursor_left" if rx < 0 else "cursor_right")
+            if x < -dz: directions.add("left")
+            if x > dz: directions.add("right")
+            if y < -dz: directions.add("up")
+            if y > dz: directions.add("down")
+            for direction in directions:
+                dirs.setdefault(direction, instance)
         for d in list(held):
             if d not in dirs:
                 del held[d]
-        for d in dirs:
+        for d, instance in dirs.items():
             if d not in held:
                 held[d] = [now + 0.38, 0]  # next repeat, repeats so far
-                act(d)
+                act(d, instance)
             elif now >= held[d][0]:
                 held[d][1] += 1
-                held[d][0] = now + repeat_gap(held[d][1], launcher_in_front())
-                act(d)
+                held[d][0] = now + repeat_gap(held[d][1], launcher_in_front() or bool(OSK[0]))
+                if d == "x":
+                    app_keyboard(d)  # never the app's own □, even if the keyboard has just gone
+                else:
+                    act(d, instance)
         time.sleep(0.01)
 
 
@@ -2530,11 +2787,12 @@ def open_url(url):
     send_link()
 
 
-def launch_app(app_id):
-    apps, _ = load_apps()
-    app = next((a for a in apps + load_games() if a.get("id") == app_id), None)
-    if not app:
-        raise KeyError(app_id)
+def launch_app(app_id, app=None):
+    if app is None:
+        apps, _ = load_apps()
+        app = next((a for a in apps + load_games() if a.get("id") == app_id), None)
+        if not app:
+            raise KeyError(app_id)
     kind, target = app.get("kind"), os.path.expandvars(app.get("target", ""))
     if kind == "url" and app.get("rockstar") and not exe_running("Launcher.exe"):
         # shortcut: any program named Launcher.exe counts as Rockstar's; make this check the path if one ever clashes
@@ -2564,7 +2822,7 @@ def launch_app(app_id):
     else:
         raise ValueError(f"unknown kind {kind!r}")
     log.info("launched app %s", app_id)
-    if app in load_games():
+    if app.get("id") and app in load_games():
         with CHOICES_LOCK:
             c = load_choices()
             c["played"][game_key(app)] = int(time.time())
@@ -2903,14 +3161,33 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"apps": [{"name": n, "id": i} for n, i in apps_added.start_apps()]})
             if path == "/api/running":  # cheap: the launcher polls it to keep Now playing current
                 return self.send_json({"running": {"name": RUNNING["name"]} if running_window() else None,
+                                       "launchId": RUNNING.get("launch_id"), "launchPhase": RUNNING.get("launch_phase"),
+                                       "stream": STREAM["device"] if STREAM["on"] else None, "streamPhase": STREAM_PHASE[0],
                                        "version": VERSION})
+            if path == "/api/controllers" and kind == "local":
+                return self.send_json(controller_input())
+            if path == "/api/stream-health" and kind == "local":
+                status = sunshine_status()
+                return self.send_json({"host": STREAM_HOST[0], "status": status,
+                                       "phase": STREAM_PHASE[0], "device": STREAM["device"],
+                                       "padReader": PAD_READER, "virtualPads": sum(bool(p.get("virtual")) for p in PADS)})
+            if path == "/api/latency" and kind == "local":
+                if not LATENCY_LOCK.acquire(blocking=False):
+                    return self.send_json({"error": "A latency test is already running."}, 409)
+                try:
+                    return self.send_json(latency_test())
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    return self.send_json({"error": "Windows couldn't measure this route. Check the PC's connection and try again."}, 503)
+                finally:
+                    LATENCY_LOCK.release()
             if path == "/api/info":
                 apps, hidden_apps = shown_apps()
                 games, hidden = library()
                 info = {"name": socket.gethostname(), "apps": apps, "games": games, "hidden": hidden,
                         "hiddenApps": [{"id": a["id"], "name": a["name"]} for a in hidden_apps], "pads": list(PADS),
                         "padReader": PAD_READER, "intro": bool(intro_file()), "sounds": sound_clips(),
-                        "stream": STREAM["device"] if STREAM["on"] else None, "sunshine": sunshine_status(), "streamHost": STREAM_HOST[0],
+                        "stream": STREAM["device"] if STREAM["on"] else None, "streamPhase": STREAM_PHASE[0],
+                        "sunshine": sunshine_status(), "streamHost": STREAM_HOST[0],
                         "sunshineLogin": SUNSHINE_CRED.exists(), "sleepAt": int(SLEEP["at"]),
                         "sleepIdle": load_choices()["sleep_idle"], "swap": SWAP[0], "version": VERSION,
                         "installerChanged": (ROOT / "cache" / "installer-changed").exists()}
@@ -2988,8 +3265,14 @@ class Handler(BaseHTTPRequestHandler):
                 log.info("launch %s asked by %s (%s)", b, self.client_address[0], self.headers.get("User-Agent"))
                 if time.time() - STARTED < 10:  # nobody picks a game this fast: a stray request, refuse it
                     return self.send_json({"error": "Couch is still starting. Try again in a few seconds."}, 409)
+                if "program" in b:
+                    if "id" in b or "game" in b or not isinstance(b["program"], str):
+                        return self.send_json({"error": "Choose one Windows app."}, 400)
+                    program = apps_added.make_tile("program", "", b["program"], apps_added.start_apps())
+                else:
+                    program = None
                 before = visible_windows()
-                is_game = "game" in b or any(g.get("id") == b.get("id") for g in load_games())
+                is_game = not program and ("game" in b or any(g.get("id") == b.get("id") for g in load_games()))
                 gkey = f"steam:{int(b['game'])}" if "game" in b else str(b.get("id"))
                 if is_game:
                     start_game_audio(gkey)  # its own sound output, if you chose one
@@ -2997,15 +3280,23 @@ class Handler(BaseHTTPRequestHandler):
                 if mode and display.current() != tuple(mode) and display.apply(*mode):  # the game's own mode, before it opens
                     log.info("display mode for this game: %s", display.label(*mode))
                     threading.Thread(target=game_mode_watch, args=(time.time(),), daemon=True).start()
-                name = launch_game(b["game"]) if "game" in b else launch_app(str(b.get("id")))
-                app = next((a for a in load_apps()[0] if a.get("id") == b.get("id")), {})
+                if program:
+                    name = launch_app(b["program"], program)
+                    app = program
+                else:
+                    name = launch_game(b["game"]) if "game" in b else launch_app(str(b.get("id")))
+                    app = next((a for a in load_apps()[0] if a.get("id") == b.get("id")), {})
                 fullscreen = bool(app.get("fullscreen"))
                 exe = Path(os.path.expandvars(app["target"])).name.lower() if app.get("kind") == "exe" else ""
-                RUNNING.update(name=name, windows=[], game_seen=False, is_game=is_game, fullscreen=fullscreen, exe=exe)
+                if program and exe == "explorer.exe":  # AppsFolder opens the app through Explorer, not an Explorer window
+                    exe = ""
+                launch_id = time.monotonic_ns()
+                RUNNING.update(name=name, windows=[], game_seen=False, is_game=is_game, fullscreen=fullscreen, exe=exe,
+                               launch_id=str(launch_id), launch_phase="waiting", stay_home=False)
                 rumble("launch")
-                threading.Thread(target=focus_what_opens, args=(before,), daemon=True).start()
+                threading.Thread(target=focus_what_opens, args=(before, str(launch_id)), daemon=True).start()
                 WATCHER.arm()
-                return self.send_json({"ok": True, "name": name, "took": load_choices()["took"].get(name)})
+                return self.send_json({"ok": True, "name": name, "launchId": str(launch_id), "took": load_choices()["took"].get(name)})
             if path == "/api/key":
                 if b.get("key") not in KEYS:
                     return self.send_json({"error": "unknown key"}, 400)
@@ -3068,6 +3359,14 @@ class Handler(BaseHTTPRequestHandler):
                     arrange_apps(str(b.get("action")), str(b.get("id", "")), b.get("ids") or [])
             elif path == "/api/games":
                 set_choice(str(b.get("action")), str(b.get("key", "")), str(b.get("value", "")))
+            elif path == "/api/controllers" and kind == "local":
+                selected = b.get("selected")
+                if "selected" not in b or (selected is not None and type(selected) is not int):
+                    return self.send_json({"error": "Choose a controller or Automatic."}, 400)
+                if selected is not None and not any(p["id"] == selected for p in PADS):
+                    return self.send_json({"error": "That controller disconnected. Pick another controller."}, 409)
+                PAD_SELECTED[0] = selected
+                return self.send_json(controller_input())
             elif path == "/api/settings":  # {"swap": bool}: ✕ and ○ swapped
                 with CHOICES_LOCK:
                     c = load_choices()
@@ -3076,7 +3375,14 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/audio":
                 return self.send_json({"ok": True, "name": set_audio(str(b.get("id", "")))})
             elif path == "/api/stream" and kind == "local":  # from stream.cmd: {"on": bool, "device": "Apple TV"}
-                return self.send_json({"ok": True, "stream": set_stream(bool(b.get("on")), str(b.get("device", "")))})
+                on, device = bool(b.get("on")), str(b.get("device", "")).strip()[:40]
+                if on and device and device != LAST_DEVICE[0]:
+                    with CHOICES_LOCK:
+                        c = load_choices()
+                        c["stream_device"] = device
+                        save_choices(c)
+                phase = None if not on or STREAM_PHASE[0] == "playing" else "connecting"
+                return self.send_json({"ok": True, "stream": set_stream(on, device, phase)})
             elif path == "/api/sunshine" and kind == "local":  # the Streaming menu, all by controller
                 a = b.get("action")
                 if a == "open":  # Sunshine's settings page on this screen
@@ -3122,6 +3428,9 @@ class Handler(BaseHTTPRequestHandler):
                 if act == "launcher":
                     open_launcher()
                 elif act == "close-launcher":
+                    RUNNING["stay_home"] = True
+                    with WATCHER.lock:
+                        WATCHER.armed_at = 0
                     close_launcher()
                 elif act in ("resume", "close-game"):
                     h = running_window()
@@ -3177,6 +3486,7 @@ def main():
     threading.Thread(target=sleep_watch, daemon=True).start()
     threading.Thread(target=update_watch, daemon=True).start()
     threading.Thread(target=keep_audio, daemon=True).start()
+    LAST_DEVICE[0] = load_choices()["stream_device"] or "another screen"
     threading.Thread(target=watch_sunshine, daemon=True).start()
     log.info("listening on port %s; LAN: %s", port, lan_ips())
     print(f"Couch Remote on http://127.0.0.1:{port}  (phone: {', '.join(lan_ips()) or 'no LAN IP'})")

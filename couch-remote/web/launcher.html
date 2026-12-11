@@ -250,6 +250,208 @@
            background: var(--glass-hi); backdrop-filter: blur(24px); color: #fff; padding: 1.6vh 3vh; border-radius: 99vh;
            font: 600 2.3vh/1.25 var(--ui); box-shadow: inset 0 0 0 1px var(--line), 0 1.4vh 3vh rgba(0,0,0,.5); pointer-events: none; z-index: 20; }
   #toast.show { opacity: 1; transform: none; }
+  #cameo {
+    position: fixed; z-index: 31; bottom: 10vh; right: var(--pad); margin: 0;
+    display: grid; justify-items: end; width: 38vh; pointer-events: none; isolation: isolate;
+    opacity: 0; visibility: hidden;
+  }
+  #cameo.show { opacity: 1; visibility: visible; }
+  #cameo img { grid-area: 1 / 1; width: 25vh; height: 26vh; object-fit: contain; filter: drop-shadow(0 .4vh 1vh #150b19); }
+  #cameo img[hidden] { display: none; }
+  #cameo .cameo-double { display: none; }
+  #cameo figcaption {
+    position: relative;
+    padding: .7vh 1vh; border: 1px solid var(--gold); border-radius: .6vh;
+    background: #25162d; color: var(--ink); text-align: center; font-size: 2vh; font-weight: 700;
+  }
+  #cameo .power { position: absolute; inset: 0 0 3vh; }
+  #cameo .power::before, #cameo .power::after { position: absolute; pointer-events: none; }
+  #cameo[data-power="tusk"] .power::before {
+    content: ""; top: 36%; right: 38%; width: 5vh; height: .4vh; border-radius: 50%;
+    background: #fff2fd; box-shadow: 0 0 1vh .2vh #ff80d6;
+    transform: rotate(-8deg);
+  }
+  #cameo[data-power="d4c"] .power::before {
+    content: ""; inset: 1vh 3vh 2vh 13vh; border-inline: .3vh solid #9ff4ff;
+    background: #3d213d; transform: skewX(-13deg); z-index: -1;
+  }
+  #cameo[data-power="d4c"] .cameo-double {
+    display: block; opacity: .55; translate: -11vh 0; z-index: -1;
+  }
+  #cameo[data-power="stoneFree"] { width: 50vh; --stone-free-time: 2.15s; }
+  #cameo .stone-free-scene { display: none; }
+  #cameo[data-power="stoneFree"] .stone-free-scene {
+    display: block; position: absolute; inset: 0 0 3vh; pointer-events: none;
+  }
+  #cameo .stone-free-stand {
+    position: absolute; bottom: 3vh; right: 36%; width: 26vh; height: 21vh;
+    border: .26vh solid #b7fff3; rotate: -8deg;
+    background: linear-gradient(148deg, #16374735, #48e4ef33), #292043 url(/img/egg-stone-free.jpg) right center / cover no-repeat;
+    box-shadow: .65vh .65vh 0 #190f25, 0 0 1.2vh #73caca75;
+    transform-origin: 75% 60%;
+  }
+  #cameo .stone-free-thread {
+    position: absolute; top: 48%; right: 22%; width: 30vh; height: 7vh;
+    border: .22vh solid #a0fce9; border-inline-color: transparent;
+    border-radius: 52%; rotate: -15deg; transform-origin: right center;
+    box-shadow: 0 .24vh 0 -.14vh #2b9cac;
+  }
+  #cameo .stone-free-thread:nth-child(2) { top: 39%; rotate: 15deg; border-color: #58d9d3 transparent; }
+  #cameo .stone-free-thread:nth-child(3) { top: 48%; rotate: 1deg; height: 11vh; opacity: .8; }
+  #cameo .stone-free-inset {
+    display: none; position: absolute; top: .2vh; left: 7vh; width: 9vh; aspect-ratio: 1;
+    border: .28vh solid #dcfff9; border-radius: 50%;
+    background: #123544 url(/img/egg-stone-free.jpg) 55% 47% / 330% no-repeat;
+    box-shadow: 0 0 1.2vh #5edef0;
+  }
+  #cameo .stone-free-tether {
+    position: absolute; top: 54%; right: 13vh; width: 29vh; height: .24vh;
+    transform-origin: right center; rotate: -14deg; border-radius: 50%;
+    background: #d5fff6; box-shadow: 0 0 .65vh #5ce9ff, 0 0 .22vh #77f5ee;
+  }
+  #cameo .stone-free-frame {
+    position: absolute; width: 12vh; aspect-ratio: 16 / 10; left: 2%; bottom: 2%;
+    border: .35vh solid #eafcf6; border-bottom-width: .95vh; rotate: -9deg;
+    background: #152438 url(/poster.webp) center 36% / cover no-repeat;
+    box-shadow: .3vh .4vh 0 #170d20, 0 0 .9vh #67fce1;
+  }
+  #cameo .stone-free-frame::before {
+    content: ""; position: absolute; inset: -.5vh -1vh; transform-origin: 95% 30%;
+    border: .23vh solid #a0fce9; border-radius: 50%; rotate: -24deg;
+    box-shadow: 0 0 .35vh #7adbd3;
+  }
+  #cameo[data-power="joseph"] .power::before {
+    content: ""; top: 31%; right: 36%; width: 24vh; height: 12vh; transform-origin: right center;
+    background: repeating-radial-gradient(ellipse at 100% 50%, transparent 0 1.1vh, #dc8cf3 1.2vh 1.45vh, transparent 1.55vh 2.5vh);
+    clip-path: polygon(100% 38%, 3% 15%, 0 83%, 100% 64%);
+  }
+  #cameo[data-power="ballBreaker"] .power::before,
+  #cameo[data-power="johnny"] .power::before {
+    content: ""; top: 33%; right: 42%; width: 7vh; aspect-ratio: 1;
+    border-radius: 50%; box-shadow: 0 0 1.8vh #ffc46b;
+    background: url(/steelball.png) center / contain no-repeat;
+  }
+  #cameo[data-power="johnny"] .power::before {
+    background: repeating-conic-gradient(#ffdb8c 0deg 24deg, transparent 28deg 64deg);
+    mask-image: radial-gradient(transparent 45%, black 49%, black 57%, transparent 61%);
+  }
+  #cameo[data-power="diego"] .power::before {
+    content: "🦖"; top: 18%; right: 38%; font: 10vh/1 var(--ui); filter: drop-shadow(0 .4vh .7vh #150b19);
+  }
+  #cameo[data-power="diego"] .power::after {
+    content: ""; top: 20%; right: 34%; width: 10vh; height: 13vh;
+    background: repeating-linear-gradient(113deg, transparent 0 2.1vh, #cafa9b 2.3vh 2.55vh, transparent 2.6vh 3vh);
+    clip-path: polygon(0 76%, 95% 0, 100% 16%, 12% 100%);
+  }
+  #cameo[data-power="heyYa"] .power::before {
+    content: "YOU GOT THIS!"; top: 17%; right: 45%; padding: 1vh;
+    background: var(--ink); color: #25162d; border-radius: .5vh;
+    font: 900 italic 2vh/1 var(--ui); white-space: nowrap; transform: rotate(-8deg);
+  }
+  #cameo[data-power="mandom"] .power {
+    position: relative; grid-area: 1 / 1; width: 12vh; aspect-ratio: 1; margin: 1vh;
+    border-radius: 50%; border: .55vh double var(--gold); background: #25162d;
+    box-shadow: 0 0 2vh #150b19;
+  }
+  #cameo[data-power="mandom"] .power::before, #cameo[data-power="mandom"] .power::after {
+    content: ""; bottom: 50%; left: calc(50% - .2vh); width: .4vh;
+    height: 40%; border-radius: .2vh; background: var(--gold); transform-origin: bottom;
+  }
+  #cameo[data-power="mandom"] .power::after { height: 25%; rotate: 86deg; }
+  @media (prefers-reduced-motion: no-preference) {
+    #cameo.show { animation: cameo-in 1.65s var(--spring) both; }
+    #cameo[data-power="tusk"].show .power::before { animation: cameo-shot .066s linear 3 both; }
+    #cameo[data-power="tusk"].show .cameo-portrait { animation: cameo-recoil .066s linear 3; }
+    #cameo[data-power="d4c"].show .cameo-double { animation: cameo-double .45s var(--spring) both; }
+    #cameo[data-power="d4c"].show .power::before { animation: cameo-rift .45s var(--spring) both; }
+    #cameo[data-power="joseph"].show .power::before { animation: cameo-thread .45s var(--spring) both; }
+    #cameo[data-power="stoneFree"].show { animation-duration: var(--stone-free-time); }
+    #cameo[data-power="stoneFree"].show .cameo-portrait { animation: stone-free-unravel var(--stone-free-time) ease-in-out both; }
+    #cameo[data-power="stoneFree"].show .stone-free-thread { animation: stone-free-weave var(--stone-free-time) ease-in-out both; }
+    #cameo[data-power="stoneFree"].show .stone-free-thread:nth-child(2) { animation-delay: .045s; }
+    #cameo[data-power="stoneFree"].show .stone-free-thread:nth-child(3) { animation-delay: .09s; }
+    #cameo[data-power="stoneFree"].show .stone-free-inset {
+      display: block; animation: stone-free-inset var(--stone-free-time) ease-out both;
+    }
+    #cameo[data-power="stoneFree"].show .stone-free-tether { animation: stone-free-tether var(--stone-free-time) ease-in-out both; }
+    #cameo[data-power="stoneFree"].show .stone-free-stand { animation: stone-free-form var(--stone-free-time) ease-out both; }
+    #cameo[data-power="stoneFree"].show .stone-free-frame { animation: stone-free-capture var(--stone-free-time) ease-in-out both; }
+    #cameo[data-power="stoneFree"].show .stone-free-frame::before { animation: stone-free-knot var(--stone-free-time) ease-in-out both; }
+    #cameo[data-power="ballBreaker"].show .power::before,
+    #cameo[data-power="johnny"].show .power::before { animation: cameo-throw .55s var(--spring) both; }
+    #cameo[data-power="diego"].show .power::before { animation: cameo-dino .48s var(--spring) both; }
+    #cameo[data-power="diego"].show .power::after { animation: cameo-claw .48s var(--spring) both; }
+    #cameo[data-power="heyYa"].show .power::before { animation: cameo-cheer .3s var(--spring) both; }
+    #cameo[data-power="mandom"].show .power::before { animation: cameo-rewind .45s steps(6, end) both; }
+  }
+  @keyframes cameo-in {
+    0% { opacity: 0; translate: 1.6vh 0; }
+    3%, 78% { opacity: 1; translate: 0 0; }
+    100% { opacity: 0; translate: 1.6vh 0; }
+  }
+  @keyframes cameo-shot { from { translate: 0 0; } to { translate: -20vh -2.8vh; opacity: 0; } }
+  @keyframes cameo-recoil { 40% { translate: 1vh 0; rotate: 2deg; } }
+  @keyframes cameo-double { from { translate: -1vh 0; opacity: 0; } }
+  @keyframes cameo-rift { from { scale: .1 1; opacity: 0; } to { opacity: .65; } }
+  @keyframes cameo-thread { from { scale: .1 .3; opacity: 0; } 65% { scale: 1 .96; } }
+  @keyframes stone-free-unravel {
+    0%, 100% {
+      clip-path: polygon(0 0, 100% 0, 100% 100%, 61% 100%, 54% 100%, 39% 100%, 28% 100%, 14% 100%, 0 100%);
+    }
+    23%, 49% {
+      clip-path: polygon(0 0, 100% 0, 100% 100%, 61% 100%, 54% 72%, 39% 70%, 44% 54%, 22% 58%, 0 49%);
+      translate: -.6vh -.35vh; rotate: -2deg;
+    }
+  }
+  @keyframes stone-free-weave {
+    0% { scale: .14 .32; opacity: 0; }
+    22% { scale: 1.03 .66; opacity: 1; }
+    41% { scale: 1.12 1.03; translate: -1vh -.6vh; opacity: 1; }
+    61% { scale: .95 .48; translate: -.8vh 1.4vh; opacity: 1; }
+    85%, 100% { scale: .22 .32; opacity: 0; }
+  }
+  @keyframes stone-free-form {
+    0%, 17% { clip-path: inset(0 0 100% 0); opacity: 0; translate: 4vh 2vh; scale: .95; }
+    33% { clip-path: inset(0); opacity: 1; translate: .6vh .3vh; scale: 1; }
+    43% { translate: -1.9vh -.9vh; scale: 1.07; }
+    65%, 100% { clip-path: inset(0); translate: 0 0; opacity: 1; scale: 1; }
+  }
+  @keyframes stone-free-capture {
+    0%, 32% { opacity: 0; translate: 9vh -2vh; rotate: -2deg; scale: .94; }
+    41% { opacity: 1; translate: 7vh -1.7vh; rotate: -3deg; scale: .97; }
+    56% { opacity: 1; translate: -1.8vh .55vh; rotate: -15deg; scale: 1.04; }
+    72%, 100% { opacity: 1; translate: 0 0; rotate: -9deg; scale: 1; }
+  }
+  @keyframes stone-free-knot {
+    0%, 39% { scale: 1.4 1.52; opacity: 0; }
+    48% { scale: 1.26 1.32; opacity: 1; }
+    61%, 100% { scale: 1 1; opacity: 1; }
+  }
+  @keyframes stone-free-inset {
+    0% { opacity: 0; scale: .94; }
+    9%, 24% { opacity: 1; scale: 1; }
+    39%, 100% { opacity: 0; scale: 1.03; }
+  }
+  @keyframes stone-free-tether {
+    0%, 30% { opacity: 0; scale: .62 1; }
+    41% { opacity: .92; scale: .77 1; }
+    56% { opacity: 1; scale: 1.06 1.28; }
+    64% { opacity: 1; scale: .99 1; rotate: -13deg; }
+    79%, 100% { opacity: .65; scale: 1 1; rotate: -14deg; }
+  }
+  @keyframes cameo-throw {
+    from { translate: 3vh 1vh; rotate: 0deg; }
+    55% { translate: -14vh -5vh; }
+    to { translate: -21vh 2vh; rotate: -440deg; opacity: 0; }
+  }
+  @keyframes cameo-dino { from { translate: 9vh 4vh; opacity: 0; } to { translate: -3vh 0; } }
+  @keyframes cameo-claw {
+    from { translate: 3vh -2vh; opacity: 0; }
+    35% { opacity: 1; }
+    to { translate: -5vh 2vh; opacity: 0; }
+  }
+  @keyframes cameo-cheer { from { translate: 2vh 1vh; scale: .92; opacity: 0; } }
+  @keyframes cameo-rewind { from { rotate: 120deg; } to { rotate: 84deg; } }
   .overlay { position: fixed; inset: 0; background: rgba(5,6,9,.6); backdrop-filter: blur(16px) saturate(1.1); display: none; align-items: center; justify-content: center; z-index: 10; }
   .overlay.show { display: flex; animation: fade .25s ease; }
   /* media gallery: one screenshot at a time, as large as the TV allows */
@@ -431,6 +633,23 @@
   #idle-riders { position:absolute; top:63%; left:62%; font-size:2.6vh; color:#362032; filter:grayscale(1) brightness(.48); }
   @media(prefers-reduced-motion:no-preference){body.idle #idle-riders { animation:ride 60s linear infinite alternate; } @keyframes ride { to { translate:-28vw 1vh; } }}
   @media(prefers-reduced-motion:reduce){#rows .item.focus { transform:none; }}
+  #idle-clock.blackmore::after {
+    content: "BLACKMORE · CATCH THE RAINBOW";
+    display: block; font: 600 1.7vh/1.4 var(--ui); letter-spacing: .08em; color: var(--ice);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    #rows .tusk .badge { animation: nail-shots .45s ease-out; }
+    #rows .d4c .badge { animation: alternate-worlds .55s ease-out; }
+    #idle-clock.blackmore::after { animation: rain-steps 1.2s ease-out both; }
+  }
+  @keyframes nail-shots {
+    25% { filter: drop-shadow(calc(var(--nx) * 2) 0 0 #ffaddf); }
+    55% { filter: drop-shadow(calc(var(--nx) * 4) -.5vh 0 #ffaddf); }
+  }
+  @keyframes alternate-worlds {
+    35% { filter: drop-shadow(-2vh 0 0 #a3eaff) drop-shadow(2vh 0 0 #ffaddf); }
+  }
+  @keyframes rain-steps { from { opacity: 0; translate: 0 .8vh; } }
   .race-airship { position:absolute; pointer-events:none; left:42%; top:13%; width:14vw; opacity:.96; filter:drop-shadow(.18vh .35vh .12vh #260e24aa); }
   #idle .race-airship { left:24%; top:24%; width:23vw; }
   body.modal > .race-airship,body.idle > .race-airship,body:has(.bg.on) > .race-airship,
@@ -594,6 +813,14 @@
 </div>
 <footer id="prompts"></footer>
 <div id="toast"></div>
+<figure id="cameo" aria-hidden="true">
+  <img class="cameo-portrait" alt="" hidden><img class="cameo-double" alt="" hidden><span class="power"></span>
+  <span class="stone-free-scene">
+    <i class="stone-free-thread"></i><i class="stone-free-thread"></i><i class="stone-free-thread"></i>
+    <i class="stone-free-stand"></i><i class="stone-free-inset"></i><i class="stone-free-tether"></i><i class="stone-free-frame"></i>
+  </span>
+  <figcaption></figcaption>
+</figure>
 <div id="idle"><div id="idle-art"></div><svg class="race-airship" viewBox="0 0 180 74" aria-hidden="true"><use href="#race-dirigible"/></svg><img id="idle-ball" src="/steelball.png" alt=""><div id="idle-riders" aria-hidden="true">&#x1F3C7;&#x1F3C7;</div><div id="idle-clock"></div></div>
 <svg id="golden-spin" viewBox="0 0 2 2" aria-hidden="true"><use href="#spiral"/></svg>
 <div class="overlay" id="dialog"><div class="card" id="dlg-card">
@@ -619,7 +846,7 @@
 </figure></div>
 <div class="overlay" id="phone"><div class="card">
   <h3>Phone remote</h3>
-  <p>Scan with your phone's camera (same Wi-Fi as this PC).</p>
+  <p>Scan on your home Wi-Fi to open the PC keyboard. Add it to your phone’s Home Screen for next time.</p>
   <div id="qr"></div>
   <p>Or open <span class="url" id="phone-url"></span></p>
 </div></div>
@@ -632,7 +859,7 @@ const api = (path, body) => fetch(path, body === undefined
   : { method: "POST", headers: { "X-Couch": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) }
 ).then(async r => {
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { body: j });
+  if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { body: j, status: r.status });
   return j;
 });
 const errBody = e => e.body;  // an HTTP error's JSON; undefined when the server can't be reached
@@ -733,6 +960,38 @@ const PadLink = {
 };
 
 // ---------- sound: synthesized menu sounds, plus your intro music if there's a file for it
+// Character art from the official JoJo portal's SBR, Battle Tendency and Stone Ocean pages.
+const CAMEOS = {
+  tusk: ["johnny.webp", "Johnny Joestar · Tusk"],
+  johnny: ["johnny.webp", "Johnny Joestar"],
+  d4c: ["valentine.webp", "Funny Valentine · D4C"],
+  heyYa: ["pocoloco.webp", "Pocoloco · Hey Ya!"],
+  joseph: ["joseph.png", "Joseph Joestar · Hermit Purple"],
+  stoneFree: ["jolyne-anime.png", "Jolyne Cujoh · Stone Free"],
+  ballBreaker: ["gyro.webp", "Gyro Zeppeli · Ball Breaker"],
+  diego: ["diego.webp", "Diego Brando · Scary Monsters"],
+  mandom: [null, "Ringo Roadagain · Mandom"],
+};
+let cameoTimer;
+function showCameo(slot) {
+  const portrait = CAMEOS[slot];
+  if (!portrait) return;
+  const [file, label] = portrait;
+  const panel = $("#cameo");
+  const img = panel.querySelector(".cameo-portrait"), double = panel.querySelector(".cameo-double");
+  img.hidden = !file;
+  double.hidden = slot !== "d4c";
+  if (file) img.src = "/img/egg-" + file;
+  if (slot === "d4c") double.src = img.src;
+  panel.classList.remove("show");
+  panel.dataset.power = slot;
+  panel.querySelector("figcaption").textContent = label;
+  void panel.offsetWidth;
+  panel.classList.add("show");
+  clearTimeout(cameoTimer);
+  cameoTimer = setTimeout(() => panel.classList.remove("show"), slot === "stoneFree" ? 2150 : 1650);
+}
+
 const Sound = (() => {
   let ctx, out, bus, sfx, padIn, padReady, music = null, bgm = null, on = store.get("couchSound") !== "off", foot = 0;
   let sfxVol = +(store.get("couchSfxVol") ?? 0.8), musicOn = store.get("couchMusic") !== "off";
@@ -741,7 +1000,11 @@ const Sound = (() => {
   // (launch-1, launch-2...) play at random; files with "-voice" in the name are character voice lines.
   const clips = {};
   const SLOT_OF = n => ({ "nav-move": "move", "tab-switch": "tab", "confirm-launch": "launch", launch: "launch", back: "back",
-                          "control-center": "menu", "bgm-loop": "bgm" })[n.replace(/\.[^.]+$/, "").replace("-voice", "").replace(/-\d+$/, "")];
+                          "control-center": "menu", "bgm-loop": "bgm", "nav-select": "select",
+                          "screenshot": "capture", "resume": "resume",
+                          "egg-tusk": "tusk", "egg-d4c": "d4c", "egg-hey-ya": "heyYa", "egg-joseph": "joseph",
+                          "egg-johnny": "johnny", "egg-stone-free": "stoneFree", "egg-mandom": "mandom",
+                          "egg-ball-breaker": "ballBreaker" })[n.replace(/\.[^.]+$/, "").replace("-voice", "").replace(/-\d+$/, "")];
   function ac() {
     if (!ctx) {
       ctx = new AudioContext();
@@ -813,6 +1076,66 @@ const Sound = (() => {
     tab: () => { noise(0, 0.2, 700, 3800, 0.33, 2); tone(170, 0, 0.18, "triangle", 0.075, 680); bell(1319, 0.07, 0.35, 0.075); },  // a steel ball spins and rings
     back: () => { noise(0, 0.16, 2800, 600, 0.34, 1.2); tone(240, 0, 0.05, "sine", 0.09, 110); },  // rope swish, with a light tap
     menu: () => { noise(0, 0.26, 400, 3000, 0.26, 1); bell(784, 0.12, 0.5, 0.08, 1.41, 0.8); bell(1175, 0.2, 0.45, 0.056, 1.41, 0.8); },  // swoosh up, two-note chime
+    select: () => { tone(330, 0, 0.05, "sine", 0.15, 140); bell(659, 0, 0.22, 0.09, 2, 0.6); bell(988, 0.06, 0.32, 0.09, 2, 0.6); jingle(0.05); },
+    capture: () => {
+      noise(0, .032, 3400, 1450, .18, 2.1, .002);
+      noise(.048, .025, 2300, 1000, .11, 2.1, .002);
+      bell(1480, .075, .13, .045, 2);
+    },
+    resume: () => {
+      clop(0, false); clop(.09, true);
+      bell(988, .11, .24, .07, 2, .55);
+    },
+    tusk: () => {
+      for (const t of [0, .066, .144]) {
+        noise(t, .03, 3400, 1300, .21, 1.1, .002);
+        tone(2500, t + .008, .059, "sine", .075, 720);
+        noise(t + .045, .023, 1650, 850, .08, 3, .002);
+      }
+    },
+    d4c: () => {
+      noise(0, .22, 800, 3200, .23, 1.2, .14);
+      tone(310, .01, .22, "triangle", .09, 480);
+      tone(322, .02, .23, "triangle", .08, 226);
+      noise(.22, .042, 1800, 520, .23, 1.5, .002);
+    },
+    heyYa: () => {
+      bell(587, 0, .15, .075, 2);
+      bell(784, .085, .16, .075, 2);
+      bell(1175, .17, .26, .075, 2);
+    },
+    joseph: () => {
+      tone(410, 0, .1, "triangle", .06, 530);
+      tone(525, .12, .24, "triangle", .09, 250);
+    },
+    johnny: () => {
+      bell(850, 0, .09, .065, 1.41);
+      noise(.04, .08, 1900, 620, .12, 2);
+      [0.11, .2, .27, .42, .49, .55].forEach((t, i) => clop(t, i % 3 === 2));
+    },
+    stoneFree: () => {
+      [.04, .12, .21].forEach((t, i) => {
+        noise(t, .13, 3200, 1500, .12, 3.5, .019);
+        tone(520 + i * 140, t + .025, .16, "triangle", .048, 1000 + i * 180);
+      });
+      noise(.31, .24, 860, 3300, .18, 2.8, .12);
+      tone(315, .46, .2, "triangle", .08, 640);
+      noise(.77, .26, 780, 2450, .12, 2.7, .11);
+      tone(330, .9, .28, "triangle", .075, 685);
+      noise(1.18, .04, 2100, 960, .16, 2.1, .002);
+      tone(810, 1.18, .19, "sine", .05, 465);
+    },
+    mandom: () => {
+      [0, .10, .175, .227].forEach((t, i) => bell(1450 + 160 * i, t, .048, .075, 1.7));
+      noise(.08, .225, 580, 3150, .17, 3.5, .19);
+      noise(.302, .033, 2200, 920, .19, 3, .002);
+    },
+    ballBreaker: () => {
+      noise(0, .245, 620, 4800, .21, 4.1, .085);
+      tone(215, 0, .22, "triangle", .075, 1320);
+      bell(1510, .20, .24, .12, 1.41, 1.8);
+      bell(2020, .27, .18, .055, 1.41, 1.3);
+    },
     launch: () => {                                                   // gallop off + golden chord
       [0, .09, .2, .36, .45, .56].forEach((t, i) => clop(t, i % 3 === 2));
       [392, 494, 587, 784].forEach((f, i) => bell(f, 0.62 + i * 0.07, 1.1, 0.1, 2, 0.5)); whir(0.55);
@@ -884,6 +1207,7 @@ const Sound = (() => {
       if (slot === "bgm") { if (clips.bgm) this.music(clips.bgm[0].buf, 8, Math.max(musicVol, 0.05), true); return; }
       clip(slot) || synth[slot]();
     },
+    egg(slot) { showCameo(slot); cue(slot); },
     // where everything plays: "" = Windows' default (the TV), a device id = the DualSense speaker on USB,
     // "bt" = the TV and a DualSense over Bluetooth (through the server)
     async route(id) {
@@ -920,11 +1244,13 @@ const Sound = (() => {
     tab: () => cue("tab"),
     menu: () => cue("menu"),
     bump: () => play(() => { tone(110, 0, 0.11, "sine", 0.23, 55); noise(0, 0.025, 500, 350, 0.29, 1.5, 0.002); }),  // can't go further: a dull wooden thud
-    select: () => play(() => { tone(330, 0, 0.05, "sine", 0.15, 140); bell(659, 0, 0.22, 0.09, 2, 0.6); bell(988, 0.06, 0.32, 0.09, 2, 0.6); jingle(0.05); }),  // rising fifth + spurs
+    select: () => cue("select"),
+    capture: () => cue("capture"),
+    resume: () => cue("resume"),
     back: () => cue("back"),
     open: () => play(synth.menu),
     battery: () => play(() => { bell(880, 0, 0.18, 0.105, 2, 0.4); bell(587, 0.2, 0.3, 0.105, 2, 0.4); }),  // controller low: falling, soft
-    launch: () => { stopBgm(0.5); cue("launch"); },
+    launch: (johnny = false) => { stopBgm(0.5); if (johnny) Sound.egg("johnny"); else cue("launch"); },
     fanfare: () => play(() => {                                      // original "race start": gallop, bugle call, spurs
       [0, .11, .24, .42, .53, .66, .84, .95, 1.08].forEach((t, i) => clop(t, i % 3 === 2));
       [[392, 1.2, .2], [523, 1.4, .2], [659, 1.6, .2], [784, 1.8, 1]].forEach(([f, t, d]) => { tone(f, t, d, "sawtooth", 0.09); tone(f * 2, t, d, "triangle", 0.075); });
@@ -993,6 +1319,7 @@ function wake() {
   document.body.classList.remove("calm");
   if (!document.body.classList.contains("idle")) return false;
   document.body.classList.remove("idle");
+  $("#cameo").classList.remove("show");
   // woken on one of your games: it's selected (this press only wakes; the next plays it)
   const r = idleGame && !modal ? rows.findIndex(row => row.some(t => t.game?.key === idleGame)) : -1;
   if (r >= 0) focus(r, rows[r].findIndex(t => t.game?.key === idleGame));
@@ -1014,7 +1341,13 @@ function placeIdleClock() {
   const a = $("#idle-art"), c = $("#idle-clock");
   a.classList.remove("on");
   const slides = idleSlides(), s = slides[idleN++ % slides.length];
-  $("#idle").classList.toggle("race-slide", IDLE_ART.includes(s.url));
+  const raceSlide = IDLE_ART.includes(s.url);
+  $("#idle").classList.toggle("race-slide", raceSlide);
+  c.classList.toggle("blackmore", raceSlide && /rain|drizzle|showers/i.test(wxLine));
+  // Diego's Scary Monsters sometimes joins the riders on the race slides.
+  const diego = raceSlide && Math.random() < .2;
+  $("#idle-riders").textContent = diego ? "🏇🦖" : "🏇🏇";
+  if (diego) showCameo("diego");
   setTimeout(() => { a.style.backgroundImage = `url("${s.url}")`; a.classList.add("on"); idleGame = s.game || null; tick();
     if (s.label) c.append(Object.assign(document.createElement("small"), { textContent: s.label })); }, 1200);
   const b = $("#idle-ball"); b.classList.remove("roll");
@@ -1069,7 +1402,10 @@ function showPad(levels) {  // "none", or one level per controller: "full,low"
   const weakest = eff.reduce((a, b) => PAD_ORDER.indexOf(b) < PAD_ORDER.indexOf(a) ? b : a, eff[0]) || "none";
   const low = weakest === "empty" || weakest === "low", p = $("#pad");
   if (low && padLevel && padLevel !== "low" && padLevel !== "empty") {
-    Sound.battery(); toast(list.length > 1 ? "A controller's battery is low. Charge it soon." : "Controller battery low. Charge it soon.");
+    const joseph = Math.random() < .25;
+    if (joseph) Sound.egg("joseph"); else Sound.battery();
+    const warning = list.length > 1 ? "A controller's battery is low. Charge it soon." : "Controller battery low. Charge it soon.";
+    toast(joseph ? `Joseph: Oh no! ${warning}` : warning);
   }
   padLevel = weakest;
   p.classList.toggle("low", low);
@@ -1197,7 +1533,8 @@ function setPrompts(items) {
     + `<span class="p sound">${icon(Sound.on ? "sound" : "mute")}<span>${Sound.on ? `Menu sounds on the ${Out.where}` : "Menu sounds off"}</span></span>`;
 }
 function updatePrompts() {
-  if (document.body.classList.contains("starting")) return setPrompts([["circle", "Hide"]]);
+  if (document.body.classList.contains("starting")) return setPrompts(modal?.activate
+    ? [["cross", "Launch options"], ["circle", "Back to Couch"]] : [["circle", "Back to Couch"]]);
   if (modal?.search && S?.prompt) return setPrompts([["cross", "Type"], ["square", "Delete"], ["tri", "Space"], [["l1", "r1"], LAYER_NEXT[S.layer]], ["circle", "Cancel"]]);
   if (modal?.search) return setPrompts([["cross", S?.zone === "results" ? "Open" : "Type"], ["square", "Delete"], ["circle", "Close"]]);
   if (modal?.prompts) return setPrompts(modal.prompts);
@@ -1219,9 +1556,66 @@ const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;",
 const host = () => info.streamHost || "Vibepollo";  // a PC that hasn't switched yet still says Sunshine
 const streamStatus = () => !info.sunshine ? `Play on another TV with ${host()} and Moonlight`
   : info.sunshine !== "running" ? `${host()} isn't running. Restart the PC to start it`
-  : info.stream ? `Streaming to ${info.stream}` : "Ready: open Moonlight on the other TV and pick Couch";
+  : info.streamPhase === "connecting" ? `Connecting to ${info.stream || "Moonlight"}…`
+  : info.stream ? `Playing on ${info.stream}`
+  : info.streamPhase === "disconnected" ? "Disconnected · Reopen Couch in Moonlight to rejoin"
+  : "Ready · Open Couch in Moonlight on the other TV";
+async function streamHealth() {
+  const [health, net] = await Promise.all([
+    api("/api/stream-health").catch(() => null),
+    api("/api/network").catch(() => null),
+  ]);
+  if (modal) return;
+  const actions = [
+    { label: "Run latency test", icon: "tv", fn: runLatencyTest },
+    { label: "Check again", icon: "restart", fn: streamHealth },
+    { label: "Back to Streaming", fn: streamMenu },
+  ];
+  if (!health) return choose("Stream Health", "Couch couldn't read the streaming status.", actions);
+  const running = health.status === "running";
+  const connected = running && health.phase === "playing";
+  const hostLine = health.status ? `${health.host} · ${running ? "Running" : health.status}`
+    : `${health.host} · Service not detected`;
+  const clientLine = !running ? "Client · Waiting for the host"
+    : connected ? `Client · Connected to ${health.device || "Moonlight"}`
+    : health.phase === "connecting" ? "Client · Connecting"
+    : health.phase === "disconnected" ? "Client · Disconnected. Reopen Couch in Moonlight to rejoin."
+    : "Client · Ready for Moonlight";
+  const controllerLine = !connected ? "Stream controller · Waiting for a connected client"
+    : !health.padReader ? "Stream controller · Couch's controller reader is unavailable"
+    : health.virtualPads ? `Stream controller · ${health.virtualPads} virtual ${health.virtualPads === 1 ? "pad" : "pads"} detected by the PC`
+    : "Stream controller · No virtual pad identified. Press a button on the remote controller and check again.";
+  const networkLine = net?.kind === "wifi" ? `PC Wi-Fi · ${net.signal}% signal`
+    : net ? "PC network · No Wi-Fi signal reported" : "PC network · Status unavailable";
+  choose("Stream Health", "", actions, { lines: [hostLine, clientLine, controllerLine, networkLine,
+    "Check bitrate, dropped frames, and latency in Moonlight’s performance stats, when available."] });
+}
+function latencyLine(label, probe) {
+  if (!probe.samples.length) return `${label} · No route to test`;
+  const times = probe.samples.filter(Number.isFinite);
+  const replies = `${times.length}/${probe.samples.length} replies`;
+  if (!times.length) return `${label} · ${replies}`;
+  const avg = Math.round(times.reduce((sum, ms) => sum + ms, 0) / times.length);
+  return `${label} · ${avg} ms avg · ${Math.min(...times)}–${Math.max(...times)} ms · ${replies}`;
+}
+async function runLatencyTest() {
+  choose("Latency test", "Measuring five round trips to the router and five to the internet…", [{ label: "Back" }], { sound: null });
+  const testing = modal;
+  let report, problem;
+  try { report = await api("/api/latency"); }
+  catch (e) { problem = e.body?.error || "Couch couldn't read the latency test."; }
+  if (modal !== testing) return;
+  const { router, internet } = report || {};
+  const routeLine = (label, probe) => probe.adapter && probe.source ? `${label} via ${probe.adapter} · ${probe.source}` : "";
+  choose("Latency test", problem || "Run again while the lag is happening to compare. A missed reply can also mean the target blocks ping.", [
+    { label: "Run again", icon: "restart", fn: runLatencyTest },
+    { label: "Back to Stream Health", fn: streamHealth },
+  ], { lines: report ? [latencyLine(`Router ${router.target || ""}`.trim(), router),
+    latencyLine(`Internet ${internet.target}`, internet), routeLine("Router", router), routeLine("Internet", internet)].filter(Boolean) : [] });
+}
 async function streamMenu() {
-  if (!info.sunshine) return choose("Streaming", `Install ${host()} on this PC and Moonlight on the other TV first. The steps are in docs/streaming-setup.md.`, [{ label: "Done" }]);
+  const healthRow = { label: "Stream Health", icon: "tv", sub: "Host, connection, and controller", fn: streamHealth };
+  if (!info.sunshine) return choose("Streaming", `Install ${host()} on this PC and Moonlight on the other TV first. The steps are in docs/streaming-setup.md.`, [healthRow, { label: "Done" }]);
   const signedIn = info.sunshineLogin && info.sunshine === "running";
   // the stream's picture depends on the connection: say which, and how strong Wi-Fi is
   const net = await api("/api/network").catch(() => null);
@@ -1229,6 +1623,7 @@ async function streamMenu() {
     : ` This PC is on Wi-Fi${net.name ? ` (${net.name})` : ""} at ${net.signal}% signal${net.signal < 70 ? ": a cable would give a steadier picture" : ""}.`;
   if (modal) return;  // something else opened while it checked
   choose("Streaming", streamStatus() + "." + netLine, [
+    healthRow,
     ...(info.sunshine === "stopped" ? [{ label: "Restart the PC", icon: "restart", sub: `${host()} was quit; it starts again with Windows`,
       fn: () => confirmPower("restart", "Restart", `Restart the PC now to start ${host()} again? Unsaved work in other apps will be lost.`) }] : []),
     ...(!info.sunshineLogin ? [{ label: `Connect to ${host()}`, icon: "pad", sub: "Once, with the controller: then pairing and restarting work from here", fn: connectSunshine }] : []),
@@ -1412,7 +1807,10 @@ function build() {
       const r = pos.r, pool = rows[r].filter(e => e.game && e.game.name !== info.running?.name);
       const pick = pool[Math.floor(Math.random() * pool.length)];
       if (!pick) return Sound.bump();
-      focus(r, rows[r].indexOf(pick)); Sound.tab(); toast(`How about ${pick.dataset.title}?`);
+      focus(r, rows[r].indexOf(pick));
+      const heyYa = Math.random() < .25;
+      if (heyYa) Sound.egg("heyYa"); else Sound.tab();
+      toast(heyYa ? `Hey Ya! Pocoloco's pick is ${pick.dataset.title}.` : `How about ${pick.dataset.title}?`);
     };
     games.append(t);
   }
@@ -1525,10 +1923,16 @@ function move(dir) {
   if (dir === "up" && pos.r > 0) focus(pos.r - 1, lastCol[pos.r - 1] ?? 0);
   if (dir === "down" && pos.r < rows.length - 1) focus(pos.r + 1, lastCol[pos.r + 1] ?? 0);
   if (pos.r + ":" + pos.c !== before) return Sound.move();
-  Sound.bump();  // the end of a row: like tvOS, the tile nudges that way and springs back
+  // At the end of a row the tile nudges that way and springs back.
   const e = rows[pos.r][pos.c], d = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[dir] || [0, 0];
+  const tusk = d[0] && Math.random() < .15;
+  if (tusk) Sound.egg("tusk"); else Sound.bump();
   e.style.setProperty("--nx", `${d[0] * 1.4}vh`); e.style.setProperty("--ny", `${d[1] * 1.4}vh`);
   e.classList.remove("nudge"); void e.offsetWidth; e.classList.add("nudge");
+  if (tusk) {
+    e.classList.add("tusk");
+    setTimeout(() => e.classList.remove("tusk"), 450);
+  }
 }
 // L1/R1: previous/next category (row)
 function category(step) {
@@ -1536,7 +1940,8 @@ function category(step) {
   if (!chosen) { firstFocus(); return Sound.move(); }
   const r = pos.r + step;
   if (r < 0 || r >= rows.length) return Sound.bump();
-  focus(r, lastCol[r] ?? 0); Sound.tab();
+  focus(r, lastCol[r] ?? 0);
+  if (Math.random() < .12) Sound.egg("ballBreaker"); else Sound.tab();
 }
 // L2/R2: five tiles at a time along a row (a long games row in a couple of pulls)
 function page(step) {
@@ -1544,7 +1949,13 @@ function page(step) {
   if (!chosen) { firstFocus(); return Sound.move(); }
   const c = Math.max(0, Math.min(rows[pos.r].length - 1, pos.c + 5 * step));
   if (c === pos.c) return Sound.bump();
-  focus(pos.r, c); Sound.tab();
+  focus(pos.r, c);
+  if (Math.random() < .15) {
+    Sound.egg("d4c");
+    const e = rows[pos.r][c];
+    e.classList.add("d4c");
+    setTimeout(() => e.classList.remove("d4c"), 550);
+  } else Sound.tab();
 }
 function pressFx() {  // a quick press look on whatever is focused
   const e = document.querySelector(".item.focus, .card .choice.focus, .key.focus");
@@ -1559,7 +1970,12 @@ function activate() {
   if (!chosen) return;
   Sound.select(); rows[pos.r][pos.c].onactivate();
 }
-function back() { if (modal) { Sound.back(); modal.onBack(); } }
+function back() {
+  if (!modal) return;
+  if ($("#dialog").classList.contains("show") && Math.random() < .12) Sound.egg("mandom");
+  else Sound.back();
+  modal.onBack();
+}
 
 // ---------- the controllers' light bar (the server sets it): Steel Ball Run gold in the menu, and while a game
 // starts and plays, its own colour: the most vivid part of its cover, or a store app's brand colour
@@ -1585,31 +2001,56 @@ function artColor(img) {
 }
 
 // ---------- actions
-let launching = false;
+let launchRequest = null;
 async function launch(body, name, rgb) {
-  if (launching) return;
-  launching = true; setTimeout(() => launching = false, 3000);
+  if (launchRequest) return toast(`${launchRequest.name} is still starting.`);
+  const request = launchRequest = { name, id: null };
   gameLight = rgb; padLight(rgb);
-  Sound.launch();
+  const johnny = Math.random() < .15;
+  Sound.launch(johnny);
   Intro.play("launch");
-  showStarting(name);
+  showStarting(name, johnny, "game" in body);
   try {
     const r = await api("/api/launch", body);
-    if (!r.ok) { hideStarting(); toast(r.error || `Couldn't start ${name}. Try again in a moment.`); }
-    else if (r.took) $("#starting-note").textContent = startHint = `Starting… Last time it took about ${r.took} seconds.`;
-  } catch (e) { hideStarting(); toast(e.body?.error || "Couch isn't responding. Try again in a moment; if it keeps happening, restart the PC."); }
+    if (!r.ok) throw new Error(r.error || `Couldn't start ${name}.`);
+    request.id = r.launchId;
+    if (!r.launchId) launchRequest = null;
+    if (document.body.classList.contains("starting") && !modal?.activate) {
+      $("#starting-note").textContent = r.took ? `Waiting for the window · Last launch took about ${r.took} s` : "Waiting for the window…";
+    }
+  } catch (e) {
+    launchRequest = null;
+    const detail = e.body?.error || "Couch couldn't confirm the launch. Check the desktop for a game or store window.";
+    // The startup guard rejects before opening anything. A lost response or timeout can leave a game starting.
+    const retry = e.status === 409 ? () => launch(body, name, rgb) : null;
+    if (document.body.classList.contains("starting") && !document.hidden) launchOptions(name, detail, retry);
+    else { hideStarting(); toast(detail); }
+  }
 }
 
 // The starting screen stays until the game's window takes the screen (the launcher loses focus for good),
 // ○ hides it, or 90 s pass (the server's limit for showing a launcher that's stuck). Hiding it never stops the game from starting.
-let startTimer, slowTimer, startHint;
-function showStarting(name) {
+let startTimer, slowTimer;
+function launchOptions(name, detail, retry = null) {
+  hideStarting();
+  choose(name, detail, [
+    { label: "Back to Couch" },
+    { label: "Show desktop", icon: "exit", fn: () => windowAction("close-launcher") },
+    ...(retry ? [{ label: "Try again", icon: "restart", fn: retry }] : []),
+  ]);
+}
+function showStarting(name, johnny, steam) {
   $("#starting-title").textContent = name;
-  $("#starting-note").textContent = "Starting…"; startHint = null;
-  clearTimeout(slowTimer); slowTimer = setTimeout(() => { if (!startHint) $("#starting-note").textContent = "Still starting. Big games can take a minute."; }, 10000);
+  $("#starting-note").textContent = steam ? "Opening through Steam…" : johnny ? "Johnny and Slow Dancer are at the gate…" : "Sending launch request…";
   $("#starting").classList.add("show"); document.body.classList.add("modal", "starting");
   modal = { els: [], i: 0, onBack: hideStarting };
-  clearTimeout(startTimer); startTimer = setTimeout(hideStarting, 90000);
+  clearTimeout(slowTimer); slowTimer = setTimeout(() => {
+    const detail = "Still waiting for a window. The game or its store may need your attention.";
+    $("#starting-note").textContent = detail;
+    modal.activate = () => launchOptions(name, detail);
+    updatePrompts();
+  }, 10000);
+  clearTimeout(startTimer); startTimer = setTimeout(() => launchOptions(name, "Couch is still waiting for a window. You can check the desktop while it starts."), 90000);
   updatePrompts();
 }
 function hideStarting() {
@@ -1735,17 +2176,23 @@ function soundSettings(start = 0) {
   ], { vertical: true, start });
 }
 const SLOTS = [["move", "Move", "nav-move"], ["tab", "Category (L1 / R1)", "tab-switch"], ["launch", "Start a game", "launch-1"],
-               ["back", "Back", "back"], ["menu", "Menu", "control-center"], ["bgm", "Menu music", "bgm-loop"]];
+               ["back", "Back", "back"], ["menu", "Menu", "control-center"], ["bgm", "Menu music", "bgm-loop"],
+               ["select", "Select", "nav-select"], ["capture", "Screenshot", "screenshot"], ["resume", "Resume", "resume"],
+               ["tusk", "Tusk", "egg-tusk"], ["d4c", "D4C", "egg-d4c"], ["heyYa", "Hey Ya!", "egg-hey-ya"],
+               ["joseph", "Joseph", "egg-joseph"], ["johnny", "Johnny and Slow Dancer", "egg-johnny"],
+               ["stoneFree", "Stone Free", "egg-stone-free"], ["mandom", "Mandom", "egg-mandom"],
+               ["ballBreaker", "Ball Breaker", "egg-ball-breaker"]];
 function soundboard() {
   choose("Test sounds", "Clips go in couch-remote/web/audio/sbr. A slot without one uses the built-in sound.",
     SLOTS.map(([slot, label, file]) => ({
-      label, icon: "resume", stay: true, fn: () => Sound.test(slot),
+      label, icon: "resume", stay: true, fn: () => { showCameo(slot); Sound.test(slot); },
       sub: Sound.has(slot) ? Sound.names(slot).join(", ") : slot === "bgm" ? `None yet (add ${file}.mp3)` : `Built-in (add ${file}.mp3)`,
     })), { vertical: true });
 }
 async function windowAction(action) {
   const r = await api("/api/window", { action }).catch(errBody);
   if (!r?.ok) { toast(r?.error || "Couch server isn't responding"); refresh(); }
+  else if (action === "resume") Sound.resume();
 }
 
 // □ Details on a game: its cover, facts, and Play / Pin to front / Hide (the server keeps pins and hides)
@@ -2210,21 +2657,75 @@ function showControls(start = 0) {
     "Options opens the menu",
     "Create takes a screenshot, in a game too",
     "The mute button mutes the PC's microphone",
-    "The PS button on the launcher goes back to your game",
+    "Hold L1 and R1 together to return to Couch. The PS button on Couch resumes your game.",
     "In YouTube: △ searches, L2 and R2 rewind and fast-forward, L1 and R1 go to the previous or next video, □ pauses",
     "Hold PS and press up or down to change the PC's volume, in games and YouTube too",
     "The PS button turns a sleeping controller back on",
     "On a keyboard: arrows, Enter, Esc, and / to search",
   ], start });
 }
-function quickMenu() {
+function controllerLabel(pad, index, pads) {
+  const model = pad.name.replace(/ Wireless Controller$/, "");
+  const numbered = pads.length > 1 ? `Controller ${index + 1} · ${model}` : model;
+  if (pad.virtual && info.stream) return `${info.stream} · ${numbered}`;
+  if (!pad.virtual && /DualSense/i.test(model) && (!info.stream || pads.some(p => p.virtual))) {
+    return `Living room · ${numbered}`;
+  }
+  return numbered;
+}
+function controllerSummary(state) {
+  if (!state?.pads.length) return "No controller connected";
+  const index = state.pads.findIndex(p => p.id === state.active);
+  if (index < 0) return "Automatic · Use either controller";
+  const label = controllerLabel(state.pads[index], index, state.pads);
+  return state.selected === null && state.pads.length > 1 ? `Last used · ${label}` : label;
+}
+async function pickController() {
+  const state = await api("/api/controllers").catch(() => null);
+  if (!state) return toast("Controller selection is unavailable.");
+  if (modal) return;
+  const select = selected => async () => {
+    try {
+      const updated = await api("/api/controllers", { selected });
+      toast(updated.selected === null ? "Any connected controller can drive Couch." : `${controllerSummary(updated)} now drives Couch.`);
+    } catch (e) { toast(e.body?.error || "Couldn't switch controllers."); }
+  };
+  const choices = [
+    { label: "Automatic", sub: "Use any connected controller", check: state.selected === null, fn: select(null) },
+    ...state.pads.map((pad, i) => ({
+      label: controllerLabel(pad, i, state.pads), icon: "pad", check: state.selected === pad.id,
+      sub: state.active === pad.id ? "Currently driving Couch" : "Use this controller for Couch",
+      fn: select(pad.id),
+    })),
+    { label: "Done" },
+  ];
+  const current = state.pads.findIndex(p => p.id === state.selected);
+  choose("Launcher controller", state.pads.length ? "This sets which controller can navigate Couch. Games manage their own controller slots."
+    : "Connect a controller to choose which one drives Couch.", choices, { vertical: true, start: current + 1 });
+}
+async function quickMenu() {
   if (modal || !info) return Sound.bump();
-  choose("Menu", "", pcItems().map(p => ({ label: p.label, sub: p.meta, icon: p.icon, fn: p.fn, cls: p.cls })), { vertical: true, sound: "menu" });
+  const state = await api("/api/controllers").catch(() => null);
+  if (modal) return;
+  const items = pcItems();
+  const shortcut = label => {
+    const { meta, icon, fn } = items.find(item => item.label === label);
+    return { label, sub: meta, icon, fn };
+  };
+  choose("Quick menu", "", [
+    ...(info.running ? [{ label: "Resume", sub: info.running.name, icon: "resume",
+      fn: () => { padLight(gameLight); windowAction("resume"); } }] : []),
+    shortcut("Volume"),
+    shortcut("Audio output"),
+    { label: "Launcher controller", sub: state ? controllerSummary(state) : "Check connected controllers", icon: "pad", fn: pickController },
+    shortcut("Streaming"),
+    { label: "Sleep timer", sub: sleepTimerText(), icon: "moon", fn: sleepTimer },
+  ], { vertical: true, sound: "menu" });
 }
 
 function showPhone() {
   const p = $("#phone");
-  const url = info.urls?.[0];
+  const url = info.urls?.[0] && info.urls[0] + "?keyboard=1";
   $("#phone-url").textContent = url || "(no Wi-Fi/Ethernet address found)";
   const q = $("#qr"); q.innerHTML = ""; q.style.display = "";
   if (url && window.qrcode) {
@@ -2289,6 +2790,14 @@ const EGGS = [
   [/^(valentine|d4c|president)/, "D4C. Dojyaaan~"],
   [/^(lucy|steel$)/, "Lucy Steel: braver than everyone in the race."],
   [/^hot ?pants/, "Hot Pants. Cream Starter, sprayed on."],
+  [/^(ringo|mandom)\b/, "Mandom turned the clock back six seconds. Your move again."],
+  [/^(sandman|soundman|in a silent way)\b/, "Soundman entered a horse race on foot and kept pace."],
+  [/^(pocoloco|poco loco|hey ya)\b/, "Pocoloco has the odds, the horse, and a very enthusiastic backseat jockey."],
+  [/^(mountain tim|oh lonesome me)\b/, "Mountain Tim can follow a trail and tie himself into it."],
+  [/^(blackmore|catch the rainbow)\b/, "Blackmore has a staircase wherever it rains."],
+  [/^(wekapipo|wrecking ball)\b/, "Wekapipo's throw makes the left half of the world disappear.", true],
+  [/^(magenta magenta|20th century boy)\b/, "Magenta Magenta is invincible as long as he's going nowhere."],
+  [/^(ticket to ride|love train)\b/, "Love Train has forwarded your bad luck to another ZIP code."],
   [/^(pizza|mozzarella)/, "Gyro's cheese song is stuck in your head now."],
   [/^(corpse|saint)/, "A Saint's Corpse part! Keep it hidden."],
   [/^(sbr|steel ball)/, "6,000 km from San Diego to New York. Ready?", true],
@@ -2411,6 +2920,13 @@ addEventListener("keydown", e => {
 // ---------- controller: the server reads it (works with or without Steam) and streams presses here
 let lastPadAt = -1e9;
 function onPad(a) {
+  if (a === "home") {
+    wake();
+    if (document.body.classList.contains("starting")) hideStarting();
+    else if (modal) modal.onBack();
+    if (info) refresh(true);
+    return;
+  }
   if (a.startsWith("pad:")) { Out.detect(); return showPad(a.slice(4)); }  // a controller came or went
   if (a.startsWith("stream:")) {  // a Sunshine stream started or ended; keep info in step so a rebuild shows the same
     const d = a === "stream:off" ? null : a.slice(7);
@@ -2418,7 +2934,12 @@ function onPad(a) {
     document.querySelectorAll("#system .sys").forEach(t => { if (t.dataset.title === "Streaming") t.dataset.meta = streamStatus(); });
     return showStream(d);
   }
-  if (a === "shot") return toast("Screenshot saved. See it in Media gallery");
+  if (a === "shot") {
+    const stoneFree = Math.random() < .25;
+    if (stoneFree) Sound.egg("stoneFree"); else Sound.capture();
+    return toast(stoneFree ? "Jolyne's Stone Free caught it. Screenshot saved to Media gallery."
+      : "Screenshot saved. See it in Media gallery");
+  }
   if (a.startsWith("mic:")) return toast({ on: "Microphone on", off: "Microphone muted", none: "No microphone found" }[a.slice(4)]);
   padSeen = true; lastPadAt = performance.now(); Sound.unlock();
   if (wake()) return;
@@ -2519,12 +3040,28 @@ async function refresh(toResume) {
 let misses = 0;
 // Now playing stays current while the launcher is up: a game can close from the phone, the task manager or a crash
 setInterval(async () => {
-  if (!info || document.hidden || modal) return;
+  if (!info || document.hidden) return;
   let r; try { r = await api("/api/running"); } catch { if (++misses === 2) $("#offline").hidden = false; return; }
   if (misses >= 2) { $("#offline").hidden = true; toast("Couch is back."); }
   misses = 0;
   if (r.version && info.version && r.version !== info.version) return location.reload();  // Couch updated itself
-  if (!!r.running !== !!info.running || r.running?.name !== info.running?.name) refresh();
+  if (r.streamPhase && (r.streamPhase !== info.streamPhase || r.stream !== info.stream)) {
+    info.streamPhase = r.streamPhase;
+    info.stream = r.stream;
+    showStream(info.stream);
+    document.querySelectorAll("#system .sys").forEach(t => { if (t.dataset.title === "Streaming") t.dataset.meta = streamStatus(); });
+  }
+  if (launchRequest?.id && (r.launchId !== launchRequest.id || r.launchPhase !== "waiting")) {
+    const request = launchRequest;
+    launchRequest = null;
+    if (document.body.classList.contains("starting")) {
+      if (r.launchId === request.id && r.launchPhase === "ready") {
+        $("#starting-note").textContent = "Window ready";
+        setTimeout(() => { if (!launchRequest) { hideStarting(); refresh(true); } }, 450);
+      } else launchOptions(request.name, "Couch couldn't confirm a window. Check the desktop before opening it again.");
+    }
+  }
+  if (!modal && (!!r.running !== !!info.running || r.running?.name !== info.running?.name)) refresh();
 }, 3000);
 addEventListener("focus", () => { wake(); refresh(true); Out.detect(); padLight(); if (!PREVIEW) Sound.startBgm(); });
 </script>
