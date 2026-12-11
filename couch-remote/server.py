@@ -3165,9 +3165,9 @@ def sleep_watch():
             media_logged = False
         if sleep_due(now, idle, idle_rule, STREAM["on"], bool(running_window())):
             timer = SLEEP["at"] and now >= SLEEP["at"]
-            if not timer and not launcher_in_front():  # Couch's own menu music doesn't count; a video in a browser does
-                try:
-                    if audio.playing():
+            if not timer:
+                try:  # Couch's own music plays in Edge, so while it is in front only other programs count
+                    if audio.playing(ignore=("msedge.exe",) if launcher_in_front() else ()):
                         if not media_logged:
                             log.info("idle sleep skipped: something is playing sound")
                             media_logged = True
@@ -3292,8 +3292,8 @@ class Handler(BaseHTTPRequestHandler):
     def stream_events(self):
         """Controller presses for the launcher page, as a never-ending text stream."""
         q = queue.Queue(maxsize=200)
-        q.put_nowait(PAD_STATUS)
-        with LISTENERS_LOCK:
+        with LISTENERS_LOCK:  # seed and register together, or a battery update in between goes to the old page
+            q.put_nowait(PAD_STATUS)
             LISTENERS.append(q)
         try:
             self.send_response(200)
@@ -3514,9 +3514,9 @@ class Handler(BaseHTTPRequestHandler):
                     app = program or next((a for a in load_apps()[0] if a.get("id") == b.get("id")), {})
                     fullscreen = bool(app.get("fullscreen"))
                     exe = Path(os.path.expandvars(app["target"])).name.lower() if app.get("kind") == "exe" else ""
-                    if program and exe == "explorer.exe":  # AppsFolder opens the app through Explorer, not an Explorer window
-                        exe = ""
                     store = str((app.get("args") or [""])[0]).lower().startswith("shell:appsfolder")  # a Store app: its window is Windows' app host's
+                    if (program or store) and exe == "explorer.exe":  # AppsFolder opens the app through Explorer, not an Explorer window
+                        exe = ""
                     if previous_undo := RUNNING.pop("undo", None):
                         previous_undo()
                     if DISPLAY_TRY[0]:

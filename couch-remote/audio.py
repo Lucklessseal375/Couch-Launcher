@@ -324,12 +324,33 @@ def _sessions(fn, active_only=False):
             _release(enum)
 
 
-def playing():
-    """Whether any program is making sound on the default output right now (a video, music). No admin rights needed,
-    unlike `powercfg /requests`."""
-    found = []
-    _sessions(lambda exe, pid, vol: found.append(exe), active_only=True)
-    return bool(found)
+IID_METER = "{C02216F6-8C67-4B5B-9D00-D008E73E0064}"  # IAudioMeterInformation
+
+
+def playing(ignore=()):
+    """Whether any program (not in ignore) is making audible sound on the default output right now (a video, music):
+    a session can stay "active" while it plays silence, so its level meter must move. No admin rights needed, unlike
+    `powercfg /requests`."""
+    heard = []
+
+    def listen(exe, pid, vol):
+        if exe in ignore:
+            return
+        meter = _query(vol, IID_METER)
+        if not meter:
+            return
+        try:
+            peak = ctypes.c_float()
+            for _ in range(5):  # a quiet passage is not silence: look for half a second
+                _method(meter, 3, POINTER(ctypes.c_float))(meter, byref(peak))  # GetPeakValue
+                if peak.value > 0.0005:
+                    heard.append(exe)
+                    return
+                kernel32.Sleep(100)
+        finally:
+            _release(meter)
+    _sessions(listen, active_only=True)
+    return bool(heard)
 
 
 def app_sessions():

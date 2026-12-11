@@ -132,3 +132,23 @@ class Hardening2Test(unittest.TestCase):
             with self.assertRaises(StopIteration):
                 server.sleep_watch()
         self.assertEqual(sleeps[0], "sleep")  # silence: it sleeps
+
+    def test_idle_check_ignores_edge_only_while_the_launcher_is_in_front(self):
+        for front, expected in ((True, ("msedge.exe",)), (False, ())):
+            asked = []
+            calls = {"n": 0}
+
+            def sleep(_s):
+                calls["n"] += 1
+                if calls["n"] > 2:
+                    raise StopIteration
+
+            with (mock.patch.object(server.time, "sleep", sleep), mock.patch.object(server, "idle_seconds", return_value=99999),
+                  mock.patch.object(server, "load_choices", return_value={"sleep_idle": 1}),
+                  mock.patch.object(server, "running_window", return_value=0),
+                  mock.patch.object(server, "launcher_in_front", return_value=front),
+                  mock.patch.object(server.audio, "playing", side_effect=lambda ignore=(): asked.append(ignore) or True),
+                  mock.patch.object(server, "power")):
+                with self.assertRaises(StopIteration):
+                    server.sleep_watch()
+            self.assertEqual(asked[0], expected)
