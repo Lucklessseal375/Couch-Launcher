@@ -1833,8 +1833,10 @@ def focus_what_opens(before, launch_id):
                 focus_window(find_launcher())  # a launcher took the screen by itself: cover it again
         new = [h for h in visible_windows() if h not in seen]
         seen.update(new)
-        if is_game and not RUNNING.get("store"):  # an app that was already running (Claude opening after login) isn't the game
-            new = [h for h in new if window_exe(h) in LAUNCHER_EXES or started_after(h, t0 - 2)]
+        if is_game:  # an app that was already running (Claude opening after login) isn't the game
+            store = RUNNING.get("store")  # a Store app's own window belongs to Windows' app host, which started long ago
+            new = [h for h in new if window_exe(h) in LAUNCHER_EXES or started_after(h, t0 - 2)
+                   or (store and window_exe(h) == "applicationframehost.exe")]
         if new:
             with LAUNCH_LOCK:
                 if RUNNING.get("launch_id") != launch_id:
