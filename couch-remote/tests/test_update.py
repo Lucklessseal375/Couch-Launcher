@@ -15,7 +15,7 @@ def github_zip(path, files):
     """A ZIP shaped like GitHub's: everything inside one <repo>-<sha>/ folder."""
     with zipfile.ZipFile(path, "w") as z:
         for name, text in files.items():
-            z.writestr(f"Couch-Launcher-abc/{name}", text)
+            z.writestr(f"Couch-Launcher-abc123/{name}", text)
 
 
 class ApplyUpdate(unittest.TestCase):

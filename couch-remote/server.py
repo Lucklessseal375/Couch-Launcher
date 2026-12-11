@@ -6,6 +6,7 @@ Run:  python server.py --open   (the Couch Launcher shortcut does this with the 
 Needs Python 3 and pygame (python -m pip install pygame) for the controller. Windows only.
 """
 import ctypes
+import http.client
 import ipaddress
 import json
 import logging
@@ -22,7 +23,9 @@ import winreg
 from ctypes import wintypes
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Timer
 from urllib.parse import unquote, urlparse
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # audio.py and padspeaker.py sit next to this file
 import apps_added  # noqa: E402
@@ -123,6 +126,7 @@ def load_apps():
 
 
 # ---------------------------------------------------------------- per-game display modes (□ → Display mode)
+LAUNCH_LOCK = threading.RLock()
 DISPLAY_TRY = [None]  # the 15 s timer of a mode being tried from the menu
 BT_SEEN = []  # ids the last Bluetooth scan found: the only ones the TV may ask to pair
 
@@ -145,25 +149,32 @@ def valid_mode(mode):
 def try_mode(mode):
     """Shows a mode now; it undoes itself in 15 s unless kept, so a mode the TV can't show never strands you."""
     m = valid_mode(mode)
-    if DISPLAY_TRY[0]:
-        DISPLAY_TRY[0].cancel()
-    if not display.apply(*m):
-        raise ValueError("The TV didn't take that mode")
-    DISPLAY_TRY[0] = threading.Timer(15, undo_mode)
-    DISPLAY_TRY[0].start()
+    with LAUNCH_LOCK:
+        if not display.apply(*m):
+            raise ValueError("The TV didn't take that mode")
+        if DISPLAY_TRY[0]:
+            DISPLAY_TRY[0].cancel()
+        DISPLAY_TRY[0] = threading.Timer(15, undo_mode)
+        DISPLAY_TRY[0].start()
     log.info("trying display mode %s", display.label(*m))
 
 
 def undo_mode():
-    if DISPLAY_TRY[0]:
-        DISPLAY_TRY[0].cancel()
-        DISPLAY_TRY[0] = None
-    display.restore()
+    with LAUNCH_LOCK:
+        caller = threading.current_thread()
+        if isinstance(caller, Timer) and DISPLAY_TRY[0] is not caller:
+            return  # a cancelled preview was already about to fire
+        if DISPLAY_TRY[0]:
+            DISPLAY_TRY[0].cancel()
+            DISPLAY_TRY[0] = None
+        display.restore()
 
 
 def set_game_mode(key, mode=None):
-    """Keeps a tried mode for a game (Couch goes back to the desktop's now; the game gets it at launch), or clears it."""
-    undo_mode()
+    """Keeps a tried mode for a game, or clears it."""
+    with LAUNCH_LOCK:
+        if DISPLAY_TRY[0]:
+            undo_mode()
     with CHOICES_LOCK:
         c = load_choices()
         if mode:
@@ -174,18 +185,24 @@ def set_game_mode(key, mode=None):
     log.info("display mode for %s: %s", key, display.label(*mode) if mode else "the desktop's")
 
 
-def game_mode_watch(started, undo=None):
-    """While a game launched with its own display mode or sound output runs, keep them; once its window has gone (or
-    none came within 2 minutes), back to the desktop's (undo, default: the display mode)."""
+def game_mode_watch(started, undo=None, *, launch_id=None):
+    """Restore the current launch's display and sound after its window closes or never appears."""
+    if launch_id is None:
+        launch_id = RUNNING.get("launch_id")
     seen = False
     while time.time() - started < 12 * 3600:
         time.sleep(2)
+        if RUNNING.get("launch_id") != launch_id:
+            return
         if running_window():
             seen = True
         elif seen or time.time() - started > 120:
             break
-    (undo or display.restore)()
-    log.info("game closed: %s back to the desktop's", "sound" if undo else "display")
+    with LAUNCH_LOCK:
+        if RUNNING.get("launch_id") == launch_id:
+            restore = RUNNING.pop("undo", None) or undo or display.restore
+            restore()
+            log.info("game closed: display and sound back to the desktop's")
 
 
 # ---------------------------------------------------------------- menu music from your Music folder
@@ -277,22 +294,28 @@ def set_game_audio(key, device_id=""):
         save_choices(c)
 
 
-def start_game_audio(key):
+def start_game_audio(key, *, defer_watch=False):
     """At launch: switch to the game's own output if it has one and it's connected; back when the game closes."""
     want = load_choices()["game_audio"].get(key)
     if not want or not any(d["id"] == want["id"] for d in audio.outputs()):
         return
     before = audio.default_ids()[0]  # to go back to if you never picked a usual output
-    GAME_AUDIO[0] = want
     audio.set_default(want["id"])
+    GAME_AUDIO[0] = want
     log.info("sound for this game: %s", want["name"])
 
     def back():
         GAME_AUDIO[0] = None
-        usual = load_choices()["audio"]
+        try:
+            usual = load_choices()["audio"]
+        except OSError:
+            log.exception("game audio watcher could not read choices")
+            usual = None
         target = usual["id"] if usual else before
         if target:
             audio.set_default(target)
+    if defer_watch:
+        return back
     threading.Thread(target=game_mode_watch, args=(time.time(), back), daemon=True).start()
 
 
@@ -458,31 +481,53 @@ def load_choices():
         d = json.loads(CHOICES_FILE.read_text(encoding="utf-8"))
         if not isinstance(d, dict):
             raise ValueError("not a JSON object")
-    except OSError:
+    except FileNotFoundError:
         d = {}  # none yet: show everything
-    except ValueError as e:  # damaged (edited by hand): keep a copy before the next save replaces it
+    except ValueError as e:
         bad = CHOICES_FILE.with_name("choices.bad.json")
         if not bad.exists():
             shutil.copyfile(CHOICES_FILE, bad)
             log.error("choices.json can't be read (%s); a copy is kept as choices.bad.json", e)
-        d = {}
-    return {"hidden": list(d.get("hidden", [])), "pinned": list(d.get("pinned", [])), "audio": d.get("audio"),
-            "played": dict(d.get("played", {})), "took": dict(d.get("took", {})),
-            "names": dict(d.get("names", {})), "art": dict(d.get("art", {})),  # your own titles and art, by game key
-            "sleep_idle": int(d.get("sleep_idle", 0) or 0), "swap": bool(d.get("swap", False)),
-            "added": [a for a in d.get("added", []) if isinstance(a, dict)],  # app tiles added from the launcher
-            "app_order": [str(x) for x in d.get("app_order", [])],  # the Apps row as you arranged it (□ → Move)
-            "hidden_apps": [str(x) for x in d.get("hidden_apps", [])],
-            "display": {k: v for k, v in dict(d.get("display", {})).items() if isinstance(v, list) and len(v) == 3},  # per-game mode
-            "game_audio": {k: v for k, v in dict(d.get("game_audio", {})).items() if isinstance(v, dict) and v.get("id")}}
+        try:
+            d = json.loads(CHOICES_FILE.with_name("choices.json.bak").read_text(encoding="utf-8"))
+        except (FileNotFoundError, ValueError):
+            d = {}
+        if not isinstance(d, dict):
+            d = {}
+
+    def field(key, default):
+        value = d.get(key)
+        return value if type(value) is type(default) else default
+
+    output = field("audio", {})
+    return {"hidden": [k for k in field("hidden", []) if isinstance(k, str)],
+            "pinned": [k for k in field("pinned", []) if isinstance(k, str)],
+            "audio": output if output.get("id") and "name" in output else None,
+            "played": field("played", {}), "took": field("took", {}),
+            "names": field("names", {}), "art": field("art", {}),
+            "sleep_idle": field("sleep_idle", 0), "swap": field("swap", False),
+            "added": [a for a in field("added", []) if isinstance(a, dict)],
+            "app_order": [str(x) for x in field("app_order", [])],
+            "hidden_apps": [str(x) for x in field("hidden_apps", [])],
+            "display": {k: v for k, v in field("display", {}).items() if isinstance(v, list) and len(v) == 3},
+            "game_audio": {k: v for k, v in field("game_audio", {}).items() if isinstance(v, dict) and v.get("id")}}
 
 
 def save_choices(c):
     tmp = CHOICES_FILE.with_suffix(".tmp")
-    tmp.write_text(json.dumps({"_help": "Set from the launcher: games hidden or pinned with the Square button, and "
-                                        "the audio output Windows keeps as default. Delete this file to reset.",
-                               **c}, indent=2), encoding="utf-8")
-    tmp.replace(CHOICES_FILE)  # all or nothing, even if the PC goes off mid-write
+    with tmp.open("w", encoding="utf-8") as f:
+        f.write(json.dumps({"_help": "Set from the launcher: games hidden or pinned with the Square button, and "
+                                     "the audio output Windows keeps as default. Delete this file to reset.",
+                            **c}, indent=2))
+        f.flush()
+        os.fsync(f.fileno())
+    try:
+        json.loads(CHOICES_FILE.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        pass
+    else:
+        shutil.copyfile(CHOICES_FILE, CHOICES_FILE.with_name("choices.json.bak"))
+    tmp.replace(CHOICES_FILE)
 
 
 def mtime(path):
@@ -1715,27 +1760,38 @@ def keep_behind(exe, is_game, game_seen):
     return is_game and not game_seen and exe in LAUNCHER_EXES - {"steam.exe", "steamwebhelper.exe"}
 
 
-def focus_what_opens(before):
+def focus_what_opens(before, launch_id=None):
     """Windows won't give focus to a window our background process started (Steam, a game...), so the
     controller wouldn't reach it. Focus each new window as it appears. The windows are also remembered for
     Resume / Close game, so keep watching until the game's own window shows up: store launchers (Epic, then
     Rockstar's) come first, and the game can take minutes. Stop 10 s after a game window, or after 3 minutes.
     Store launchers stay behind Couch (keep_behind); one still asking to sign in after 15 s comes forward, and if no
     game window shows within 90 s the newest one does (it may want an update or a click)."""
-    seen, last, t0, name = set(before), 0.0, time.time(), RUNNING["name"]
+    with LAUNCH_LOCK:
+        if launch_id is None:
+            launch_id = RUNNING.get("launch_id")
+        if RUNNING.get("launch_id") != launch_id:
+            return
+        name, is_game, fullscreen, exe = (RUNNING[k] for k in ("name", "is_game", "fullscreen", "exe"))
+    seen, last, t0 = set(before), 0.0, time.time()
     # store-launcher window -> since when Couch covers it (already-open ones too: Rockstar's comes forward when the
     # game starts); None once Couch stops covering for this launch
-    behind = {h: t0 for h in before if keep_behind(window_exe(h), RUNNING.get("is_game"), False)}
+    behind = {h: t0 for h in before if keep_behind(window_exe(h), is_game, False)}
     # its tile pressed while it's already open (Stremio allows one copy, so no new window comes): bring that one back
-    mine = [h for h in before if RUNNING.get("exe") and window_exe(h) == RUNNING["exe"]]
+    mine = [h for h in before if exe and window_exe(h) == exe]
     if mine:
-        RUNNING["windows"] += mine
-        if RUNNING.get("fullscreen"):
+        with LAUNCH_LOCK:
+            if RUNNING.get("launch_id") != launch_id:
+                return
+            RUNNING["windows"] += mine
+        if fullscreen:
             borderless_fullscreen(mine[0])
         focus_window(mine[0])
         return
-    while time.time() - t0 < 180 and RUNNING["name"] == name:  # a newer launch takes over
+    while time.time() - t0 < 180:
         time.sleep(0.5)
+        if RUNNING.get("launch_id") != launch_id:
+            return
         if behind:
             for h, since in list(behind.items()):
                 if time.time() - since > 15 and re.search(r"sign.?in|log.?in", window_title(h), re.I):
@@ -1751,17 +1807,22 @@ def focus_what_opens(before):
                 focus_window(find_launcher())  # a launcher took the screen by itself: cover it again
         new = [h for h in visible_windows() if h not in seen]
         seen.update(new)
-        if RUNNING.get("is_game"):  # an app that was already running (Claude opening after login) isn't the game
+        if is_game:  # an app that was already running (Claude opening after login) isn't the game
             new = [h for h in new if window_exe(h) in LAUNCHER_EXES or started_after(h, t0 - 2)]
         if new:
-            RUNNING["windows"] += new
+            with LAUNCH_LOCK:
+                if RUNNING.get("launch_id") != launch_id:
+                    return
+                RUNNING["windows"] += new
             time.sleep(0.3)  # let it finish appearing
-            hide = [h for h in new if behind is not None and keep_behind(window_exe(h), RUNNING.get("is_game"), last)]
+            if RUNNING.get("launch_id") != launch_id:
+                return
+            hide = [h for h in new if behind is not None and keep_behind(window_exe(h), is_game, last)]
             show = [h for h in new if h not in hide]
             for h in hide:
                 behind[h] = time.time()
             if show:
-                if RUNNING.get("fullscreen"):  # apps.json "fullscreen": true (Stremio opens in a normal window)
+                if fullscreen:  # apps.json "fullscreen": true (Stremio opens in a normal window)
                     borderless_fullscreen(show[0])
                 focus_window(show[0])
             elif find_launcher():
@@ -1771,12 +1832,18 @@ def focus_what_opens(before):
                     took = time.time() - t0
                     log.info("%s window after %.0f s (%s)", name, took,
                              next(window_exe(h) for h in new if window_exe(h) not in LAUNCHER_EXES))
-                    with CHOICES_LOCK:
-                        c = load_choices()
-                        c["took"][name] = int(round(took / 5) * 5) or 5  # "about": to the nearest 5 s
-                        save_choices(c)
+                    try:
+                        with CHOICES_LOCK:
+                            c = load_choices()
+                            c["took"][name] = int(round(took / 5) * 5) or 5  # "about": to the nearest 5 s
+                            save_choices(c)
+                    except OSError:
+                        log.exception("launch watcher could not save launch time")
                 last = time.time()
-                RUNNING["game_seen"] = RUNNING.get("is_game", False)  # an app tile (Big Picture) stays "running" itself
+                with LAUNCH_LOCK:
+                    if RUNNING.get("launch_id") != launch_id:
+                        return
+                    RUNNING["game_seen"] = is_game  # an app tile (Big Picture) stays "running" itself
         elif last and time.time() - last > 10:
             return
 
@@ -1930,15 +1997,67 @@ def manifest_icon(manifest, base):
     return best
 
 
+def public_addresses(host, port):
+    addresses = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+    for info in addresses:
+        ip = ipaddress.ip_address(info[4][0])
+        if not ip.is_global or ip.is_reserved or ip.is_multicast or getattr(ip, 'is_site_local', False):
+            return []
+    return addresses
+
+
+def public_https(url):
+    try:
+        p = urlparse(url)
+        return (p.scheme == "https" and bool(p.hostname) and p.username is None
+                and bool(public_addresses(p.hostname, p.port or 443)))
+    except (OSError, ValueError):
+        return False
+
+
+class PublicRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not public_https(newurl):
+            raise ValueError("web icon redirect must use public HTTPS")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class PublicHTTPS(HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(self.connection, req)
+
+    @staticmethod
+    def connection(host, **kwargs):
+        conn = http.client.HTTPSConnection(host, **kwargs)
+
+        def connect(address, timeout, source_address):
+            # Use the checked IPs for TCP, keeping the hostname for TLS.
+            addresses = public_addresses(*address)
+            if not addresses:
+                raise OSError("web icon host must resolve to public addresses")
+            for info in addresses:
+                try:
+                    return socket.create_connection(info[4][:2], timeout, source_address)
+                except OSError as e:
+                    error = e
+            raise error
+
+        conn._create_connection = connect
+        return conn
+
+
 def web_icon_png(url, out):
     """Save a site's icon as a PNG: its apple-touch-icon, else the biggest icon in its web manifest. False if none.
     shortcut: stdlib only and no retry; some sites (claude.ai) block scripts and give just the apple-touch-icon."""
-    import urllib.request
     from urllib.parse import urljoin
 
+    opener = build_opener(ProxyHandler({}), PublicHTTPS(), PublicRedirect())
+
     def get(u, limit=2_000_000):
-        req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0 Couch"})
-        with urllib.request.urlopen(req, timeout=5) as r:
+        if not public_https(u):
+            raise ValueError("web icon URL must use public HTTPS")
+        req = Request(u, headers={"User-Agent": "Mozilla/5.0 Couch"})
+        with opener.open(req, timeout=5) as r:
             return r.read(limit)
 
     def save(u):
@@ -2276,25 +2395,29 @@ def launcher_in_front():
 
 
 LOW_WARNED = [0.0]  # when the low battery note last showed over a game
+LOW_WARNED_COUNT = [0]
+
+
+def low_levels(status):
+    return [level for level in status[4:].split(",") if level.rstrip("+") in ("low", "empty")]
 
 
 def newly_low(old, new):
     """Has another controller just run low? Both are pad_status_for() strings. One that was low on charge ("low+")
     counts as already low: the charge reading drops out now and then, and it's still on its cable."""
-    def low(status):
-        return [level for level in status[4:].split(",") if level.rstrip("+") in ("low", "empty")]
-    now = low(new)
-    return len(now) > len(low(old)) and any(not level.endswith("+") for level in now)
+    now = low_levels(new)
+    return len(now) > len(low_levels(old)) and any(not level.endswith("+") for level in now)
 
 
-def warn_low_battery():
-    """Shows lowbattery.py's corner note over a game or app (Couch has its own). At most once in 10 minutes: a level
-    can flicker between two steps."""
-    if launcher_in_front() or time.time() - LOW_WARNED[0] < 600:
+def warn_low_battery(count=1):
+    """Shows a corner note over a game or app. More low controllers can warn during the cooldown."""
+    now = time.time()
+    if launcher_in_front() or (count <= LOW_WARNED_COUNT[0] and now - LOW_WARNED[0] < 600):
         return
-    LOW_WARNED[0] = time.time()
     try:
         subprocess.Popen([sys.executable, str(ROOT / "lowbattery.py")], creationflags=0x08000000)
+        LOW_WARNED[0] = now
+        LOW_WARNED_COUNT[0] = max(LOW_WARNED_COUNT[0], count)
     except OSError as e:  # the controller must keep working without it
         log.warning("the low battery note didn't start: %s", e)
 
@@ -2332,13 +2455,19 @@ def warm_rockstar():
     a GTA press, whose launch shows it after 15 s."""
     if exe_running("Launcher.exe") or not Path(ROCKSTAR_EXE).exists():
         return
-    if not any(a.get("rockstar") for a in load_apps()[0]):  # no Rockstar game on this PC: nothing to warm up for
+    try:
+        if not any(a.get("rockstar") for a in load_apps()[0]):
+            return
+    except OSError:
+        log.exception("Rockstar warmup could not read choices")
         return
     log.info("starting Rockstar's launcher in the background")
     subprocess.Popen([ROCKSTAR_EXE], cwd=str(Path(ROCKSTAR_EXE).parent), creationflags=0x00000008 | 0x00000200)
-    t0, name = time.time(), RUNNING["name"]
-    while time.time() - t0 < 90 and RUNNING["name"] == name:  # a launch takes over covering
+    t0, launch_id, name = time.time(), RUNNING.get("launch_id"), RUNNING["name"]
+    while time.time() - t0 < 90:
         time.sleep(0.5)
+        if RUNNING.get("launch_id") != launch_id or RUNNING["name"] != name:
+            return
         fg = user32.GetForegroundWindow()
         if window_exe(fg) in ("socialclubhelper.exe", "launcher.exe") and find_launcher():
             focus_window(find_launcher())
@@ -2368,6 +2497,23 @@ def repeat_gap(n, in_couch):
     it speeds up as it is held, as on a PS5: 9 moves a second at first, 25 within a second. Couch's own
     rows keep a steady pace for their animations."""
     return 0.11 if in_couch else max(0.04, 0.11 - 0.01 * n)
+
+
+def controller_home(pending):
+    if pending and pending.is_alive():
+        return pending
+
+    def focus():
+        h = launcher_in_front() and running_window()
+        if h:
+            focus_window(h)
+        elif not launcher_in_front():
+            app_keyboard("home")  # leaving the app: the keyboard goes too
+            open_launcher()  # Steam's own PS-button action should be off (Steam: Settings > Controller)
+
+    pending = threading.Thread(target=focus, daemon=True)
+    pending.start()
+    return pending
 
 
 def controller_loop():
@@ -2442,7 +2588,16 @@ def _controller_loop():
 
     added = [0.0]  # when a controller last connected
 
+    focus_thread = None
+
     def act(action):
+        try:
+            handle_action(action)
+        except OSError:
+            log.exception("controller action failed")
+
+    def handle_action(action):
+        nonlocal focus_thread
         LAST_PAD[0] = time.time()
         if SWAP[0] and action in ("a", "b"):  # ✕ and ○ swapped (Controls menu): in the launcher and apps alike
             action = "b" if action == "a" else "a"
@@ -2459,12 +2614,7 @@ def _controller_loop():
         elif action == "mic":  # anywhere: the PC's microphone, like a PS5's mute button
             toggle_mic()
         elif action == "guide":  # PS button: home, or from home back to the game, like a PS5
-            h = launcher_in_front() and running_window()
-            if h:
-                focus_window(h)
-            elif not launcher_in_front():
-                app_keyboard("home")  # leaving the app: the keyboard goes too
-                open_launcher()  # Steam's own PS-button action should be off (Steam: Settings > Controller)
+            focus_thread = controller_home(focus_thread)
         elif launcher_in_front():
             emit(action)
         elif TV_PIDS and (tv := window_pid(user32.GetForegroundWindow())) in TV_PIDS:
@@ -2541,8 +2691,11 @@ def _controller_loop():
             if s != PAD_STATUS:
                 if any(lv in ("low", "empty") for lv in s[4:].split(",")):
                     rumble("low")
-                if newly_low(PAD_STATUS, s):
-                    warn_low_battery()
+                count = len(low_levels(s))
+                if not count:
+                    LOW_WARNED_COUNT[0] = 0
+                elif newly_low(PAD_STATUS, s):
+                    warn_low_battery(count)
                 PAD_STATUS = s
                 emit(s)
         if LIGHT[0] and LIGHT[0] != lit:  # the light bar colour the launcher asked for, on every controller
@@ -2793,7 +2946,12 @@ def sleep_watch():
         if now - last > 120:  # the PC was asleep: waking it is the newest input (the power button isn't one)
             LAST_PAD[0] = now
         last = now
-        if sleep_due(now, idle_seconds(), load_choices().get("sleep_idle", 0), STREAM["on"], bool(running_window())):
+        try:
+            idle_rule = load_choices()["sleep_idle"]
+        except OSError:
+            log.exception("sleep watcher could not read choices")
+            continue
+        if sleep_due(now, idle_seconds(), idle_rule, STREAM["on"], bool(running_window())):
             log.info("sleep: %s", "timer" if SLEEP["at"] and now >= SLEEP["at"] else "idle")
             SLEEP["at"] = 0
             power("sleep")
@@ -2856,6 +3014,7 @@ STATIC = {"/launcher": "launcher.html", "/remote": "remote.html"}
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "CouchRemote/1.0"
+    timeout = 15
 
     def log_message(self, fmt, *args):
         pass
@@ -2905,7 +3064,7 @@ class Handler(BaseHTTPRequestHandler):
                 while left and (chunk := f.read(min(65536, left))):
                     self.wfile.write(chunk)
                     left -= len(chunk)
-            except ConnectionError:
+            except (ConnectionError, TimeoutError):
                 pass  # the player seeked or moved on
 
     def stream_events(self):
@@ -2946,17 +3105,33 @@ class Handler(BaseHTTPRequestHandler):
             return None
         return kind  # no PIN, by choice: anyone on the home network may use the remote
 
+    def content_length(self):
+        try:
+            return max(0, int(self.headers.get("Content-Length") or 0))
+        except ValueError:
+            return 0
+
     def body(self):
-        n = int(self.headers.get("Content-Length") or 0)
-        if n > 10000:
+        n = self.content_length()
+        if not 0 < n <= 10000:
             return {}
         try:
-            return json.loads(self.rfile.read(n) or b"{}")
+            body = json.loads(self.rfile.read(n))
+            return body if isinstance(body, dict) else {}
         except ValueError:
             return {}
 
     # -- GET
     def do_GET(self):
+        try:
+            return self.get_response()
+        except (ConnectionError, TimeoutError):
+            return  # the client disconnected or stopped reading
+        except OSError as e:
+            log.exception("request failed")
+            return self.send_json({"error": str(e)}, 500)
+
+    def get_response(self):
         path = urlparse(self.path).path
         if path.startswith("/api/"):
             kind = self.gate(True)
@@ -3073,7 +3248,7 @@ class Handler(BaseHTTPRequestHandler):
         if not kind:
             return
         if urlparse(self.path).path == "/api/padaudio" and kind == "local":  # launcher sound for the controller
-            n = int(self.headers.get("Content-Length") or 0)
+            n = self.content_length()
             if not 0 < n <= 50 * padspeaker.BLOCK_BYTES or n % padspeaker.BLOCK_BYTES:  # whole 21 ms blocks only
                 return self.send_json({"error": "bad audio"}, 400)
             ok = PAD_SPEAKER.feed(self.rfile.read(n))
@@ -3085,23 +3260,52 @@ class Handler(BaseHTTPRequestHandler):
                 log.info("launch %s asked by %s (%s)", b, self.client_address[0], self.headers.get("User-Agent"))
                 if time.time() - STARTED < 10:  # nobody picks a game this fast: a stray request, refuse it
                     return self.send_json({"error": "Couch is still starting. Try again in a few seconds."}, 409)
-                before = visible_windows()
-                is_game = "game" in b or any(g.get("id") == b.get("id") for g in load_games())
-                gkey = f"steam:{int(b['game'])}" if "game" in b else str(b.get("id"))
-                if is_game:
-                    start_game_audio(gkey)  # its own sound output, if you chose one
-                mode = is_game and load_choices()["display"].get(gkey)
-                if mode and display.current() != tuple(mode) and display.apply(*mode):  # the game's own mode, before it opens
-                    log.info("display mode for this game: %s", display.label(*mode))
-                    threading.Thread(target=game_mode_watch, args=(time.time(),), daemon=True).start()
-                name = launch_game(b["game"]) if "game" in b else launch_app(str(b.get("id")))
-                app = next((a for a in load_apps()[0] if a.get("id") == b.get("id")), {})
-                fullscreen = bool(app.get("fullscreen"))
-                exe = Path(os.path.expandvars(app["target"])).name.lower() if app.get("kind") == "exe" else ""
-                RUNNING.update(name=name, windows=[], game_seen=False, is_game=is_game, fullscreen=fullscreen, exe=exe)
-                rumble("launch")
-                threading.Thread(target=focus_what_opens, args=(before,), daemon=True).start()
-                WATCHER.arm()
+                with LAUNCH_LOCK:
+                    before = visible_windows()
+                    is_game = "game" in b or any(g.get("id") == b.get("id") for g in load_games())
+                    gkey = f"steam:{int(b['game'])}" if "game" in b else str(b.get("id"))
+                    mode = is_game and load_choices()["display"].get(gkey)
+                    app = next((a for a in load_apps()[0] if a.get("id") == b.get("id")), {})
+                    fullscreen = bool(app.get("fullscreen"))
+                    exe = Path(os.path.expandvars(app["target"])).name.lower() if app.get("kind") == "exe" else ""
+                    if previous_undo := RUNNING.pop("undo", None):
+                        previous_undo()
+                    if DISPLAY_TRY[0]:
+                        undo_mode()
+                    launch_id = object()
+                    RUNNING["launch_id"] = launch_id
+                    restore_audio, mode_changed = None, False
+
+                    def undo():
+                        try:
+                            if mode_changed:
+                                undo_mode()
+                        finally:
+                            if restore_audio:
+                                restore_audio()
+
+                    try:
+                        if is_game:
+                            restore_audio = start_game_audio(gkey, defer_watch=True)
+                        if mode and display.current() != tuple(mode):
+                            mode_changed = display.apply(*mode)
+                            if mode_changed:
+                                log.info("display mode for this game: %s", display.label(*mode))
+                        name = launch_game(b["game"]) if "game" in b else launch_app(str(b.get("id")))
+                    except Exception:
+                        try:
+                            undo()
+                        except Exception:
+                            log.exception("could not undo failed launch")
+                        raise
+                    RUNNING.update(name=name, windows=[], game_seen=False, is_game=is_game, fullscreen=fullscreen, exe=exe)
+                    if mode_changed or restore_audio:
+                        RUNNING["undo"] = undo
+                        threading.Thread(target=game_mode_watch, args=(time.time(),),
+                                         kwargs={"launch_id": launch_id}, daemon=True).start()
+                    rumble("launch")
+                    threading.Thread(target=focus_what_opens, args=(before, launch_id), daemon=True).start()
+                    WATCHER.arm()
                 return self.send_json({"ok": True, "name": name, "took": load_choices()["took"].get(name)})
             if path == "/api/key":
                 if b.get("key") not in KEYS:

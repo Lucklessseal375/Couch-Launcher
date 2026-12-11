@@ -85,6 +85,9 @@ def apply(root, zip_path, sha):
         if not top or not top.is_dir():
             log.warning("update: the download doesn't look like Couch, keeping this version")
             return None
+        if not top.name.endswith(sha):
+            log.warning("update: the download doesn't match the signed commit, keeping this version")
+            return None
         if not imports_cleanly(top / "couch-remote"):
             return None
         installer = root / "install-couch.ps1"
@@ -92,25 +95,41 @@ def apply(root, zip_path, sha):
         old = text(installer)
         cache = root / "couch-remote" / "cache"
         backup = cache / "previous"  # what this update replaces, for rollback()
+        journal = cache / "previous.json"
+        files = [f.relative_to(top).as_posix() for f in top.rglob("*") if f.is_file()]
+        files = [rel for rel in files if rel not in KEEP or not (root / rel).exists()]
+        journal.unlink(missing_ok=True)
         shutil.rmtree(backup, ignore_errors=True)
         backup.mkdir(parents=True)
         added = []
-        for f in top.rglob("*"):
-            rel = f.relative_to(top).as_posix()
+        for rel in files:
             dst = root / rel
-            if f.is_dir() or (rel in KEEP and dst.exists()):
-                continue
             if dst.exists():
                 (backup / rel).parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(dst, backup / rel)
             else:
                 added.append(rel)
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(f, dst)
-        (cache / "previous.json").write_text(json.dumps({"from": installed_sha(root), "to": sha, "added": added}),
-                                             encoding="utf-8")
-        changed = text(installer) != old
-    (cache / "version").write_text(sha, encoding="utf-8")
+        prev = {"from": installed_sha(root), "to": sha, "added": added, "done": False}
+        pending = journal.with_suffix(".tmp")
+        pending.write_text(json.dumps(prev), encoding="utf-8")
+        pending.replace(journal)
+        try:
+            for rel in files:
+                dst = root / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(top / rel, dst)
+            changed = text(installer) != old
+            prev["done"] = True
+            pending.write_text(json.dumps(prev), encoding="utf-8")
+            pending.replace(journal)
+        except OSError as e:
+            log.warning("update: applying files failed: %s", e)
+            try:
+                rollback(root)
+            except OSError:
+                log.exception("update: rollback failed, will retry on the next check")
+            return None
+        (cache / "version").write_text(sha, encoding="utf-8")
     if changed:
         (cache / "installer-changed").write_text(sha, encoding="utf-8")
     return changed
@@ -138,11 +157,25 @@ def rollback(root):
     return True
 
 
+def recover(root):
+    """Rolls back an interrupted update before another update can run."""
+    journal = root / "couch-remote" / "cache" / "previous.json"
+    try:
+        prev = json.loads(journal.read_text(encoding="utf-8"))
+    except (FileNotFoundError, ValueError):
+        return False
+    if prev.get("done") is False:
+        return rollback(root)
+    return False
+
+
 def check(root):
     """Updates root to GitHub's main if it's behind. Returns True when files changed (Couch should restart)."""
     if (root / ".git").exists():
         return False
     try:
+        if recover(root):
+            return True
         sha = latest_sha()
         if not sha or sha == installed_sha(root):
             return False

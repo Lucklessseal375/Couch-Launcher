@@ -25,8 +25,15 @@ if ($Admin) {
     function Say($m) { Add-Content $adminLog "  $m" }
     Set-Content $adminLog $null
     try {
+        $port = 8765
+        $couchConfig = Join-Path $repo 'couch-remote\config.json'
+        if (Test-Path $couchConfig) {
+            $configuredPort = (Get-Content $couchConfig -Raw | ConvertFrom-Json).port
+            if ($configuredPort) { $port = $configuredPort }
+        }
         Remove-NetFirewallRule -DisplayName 'Couch (phone remote)' -ErrorAction SilentlyContinue
-        New-NetFirewallRule -DisplayName 'Couch (phone remote)' -Direction Inbound -Action Allow -Program $Py -Profile Private,Public | Out-Null
+        # The phone remote only needs Couch's TCP port, from this PC's own subnet (Windows may call a home network Public).
+        New-NetFirewallRule -DisplayName 'Couch (phone remote)' -Direction Inbound -Action Allow -Program $Py -Protocol TCP -LocalPort $port -RemoteAddress LocalSubnet -Profile Private,Public | Out-Null
         Say 'Firewall rule for the phone remote added.'
         if (Get-Service ApolloService -ErrorAction SilentlyContinue) {  # Vibepollo's service name
             Say 'Vibepollo is already installed.'
@@ -73,8 +80,9 @@ if ($Admin) {
         if ($restart) { Restart-Service ApolloService }  # never interrupts a stream when nothing changed
     } catch {
         Say "FAILED: $_"
+        exit 1
     }
-    exit
+    exit 0
 }
 
 Step '1. Python and pygame'
@@ -104,12 +112,15 @@ Register-ScheduledTask -TaskName 'Couch Launcher' -Action $action -Trigger $trig
 Write-Host '  Task created (replaced if it was there).'
 
 Step '3. Phone remote and streaming (asks for admin once)'
+$adminDone = $false
 try {
-    Start-Process powershell.exe -Verb RunAs -Wait -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Admin', '-Py', "`"$py`""
-    Get-Content $adminLog
+    $run = Start-Process powershell.exe -Verb RunAs -Wait -PassThru -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-Admin', '-Py', "`"$py`""
+    $adminDone = $run.ExitCode -eq 0
 } catch {
-    Write-Warning '  Skipped (admin not given). Couch works on the TV; the phone remote and streaming need this step: run the script again and allow it.'
+    $adminDone = $false
 }
+if ($adminDone) { Get-Content $adminLog }
+else { Write-Warning "  The admin step did not finish. Log (if created): $adminLog" }
 
 Step '4. Desktop shortcut'
 $lnk = Join-Path ([Environment]::GetFolderPath('Desktop')) 'Couch.lnk'
@@ -123,9 +134,13 @@ if (Test-Path $icon) { $s.IconLocation = $icon }
 $s.Save()
 Write-Host "  $lnk"
 
-Remove-Item (Join-Path $repo 'couch-remote\cache\installer-changed') -ErrorAction SilentlyContinue  # an update asked for this run
+if ($adminDone) {
+    Remove-Item (Join-Path $repo 'couch-remote\cache\installer-changed') -ErrorAction SilentlyContinue  # an update asked for this run
+}
 Step 'Starting Couch'
 Start-ScheduledTask -TaskName 'Couch Launcher'
-Write-Host "`nDone. Couch opens full screen in a few seconds, and from now on whenever you sign in." -ForegroundColor Green
+if ($adminDone) {
+    Write-Host "`nDone. Couch opens full screen in a few seconds, and from now on whenever you sign in." -ForegroundColor Green
+}
 Write-Host 'Your games: Steam games appear by themselves. Other apps and games come from couch-remote\apps.json; tiles for programs this PC does not have are hidden.'
 Write-Host 'Streaming to another TV, left for you: open https://localhost:47990 and create a Vibepollo login, then pair Moonlight (docs\streaming-setup.md, step 3).'

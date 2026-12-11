@@ -627,9 +627,9 @@
 <script async src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
 <script>
 const $ = s => document.querySelector(s);
-const api = (path, body) => fetch(path, body === undefined
+const api = (path, body, signal) => fetch(path, body === undefined
   ? { headers: { "X-Couch": "1" } }
-  : { method: "POST", headers: { "X-Couch": "1", "Content-Type": "application/json" }, body: JSON.stringify(body) }
+  : { method: "POST", headers: { "X-Couch": "1", "Content-Type": "application/json" }, body: JSON.stringify(body), signal }
 ).then(async r => {
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error(j.error || `HTTP ${r.status}`), { body: j });
@@ -1586,18 +1586,22 @@ function artColor(img) {
 
 // ---------- actions
 let launching = false;
+let launchRequest = null;
 async function launch(body, name, rgb) {
-  if (launching) return;
+  if (launching || launchRequest) return;
   launching = true; setTimeout(() => launching = false, 3000);
   gameLight = rgb; padLight(rgb);
   Sound.launch();
   Intro.play("launch");
   showStarting(name);
+  launchRequest = new AbortController();
+  const deadline = setTimeout(() => launchRequest.abort(), 20000);
   try {
-    const r = await api("/api/launch", body);
+    const r = await api("/api/launch", body, launchRequest.signal);
     if (!r.ok) { hideStarting(); toast(r.error || `Couldn't start ${name}. Try again in a moment.`); }
     else if (r.took) $("#starting-note").textContent = startHint = `Starting… Last time it took about ${r.took} seconds.`;
   } catch (e) { hideStarting(); toast(e.body?.error || "Couch isn't responding. Try again in a moment; if it keeps happening, restart the PC."); }
+  finally { clearTimeout(deadline); launchRequest = null; }
 }
 
 // The starting screen stays until the game's window takes the screen (the launcher loses focus for good),
