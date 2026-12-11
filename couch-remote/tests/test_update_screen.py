@@ -35,6 +35,19 @@ class UpdateScreen(unittest.TestCase):
         rollback.assert_not_called()
         timer.assert_not_called()
 
+    def test_installer_question(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(server, "ROOT", Path(d) / "couch-remote"):
+            flag = Path(d) / "couch-remote" / "cache" / "installer-changed"
+            flag.parent.mkdir(parents=True)
+            flag.write_text("x")
+            with mock.patch.object(server.subprocess, "Popen") as popen:
+                server.installer_answer(True)
+            self.assertTrue(popen.call_args.args[0][-1].endswith("install-couch.ps1"))
+            self.assertTrue(flag.exists())  # the installer clears it once it has really finished
+            server.installer_answer(False)
+            self.assertFalse(flag.exists())
+
 
 if __name__ == "__main__":
     unittest.main()

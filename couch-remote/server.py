@@ -3174,6 +3174,19 @@ def update_now(action):
     return msg
 
 
+def installer_answer(run):
+    """The TV's "Finish the update?" question: run the installer in its own window (Windows asks for admin once),
+    or skip it for this update. The installer clears the flag itself when it finishes."""
+    flag = ROOT / "cache" / "installer-changed"
+    if not run:
+        flag.unlink(missing_ok=True)
+        log.info("installer run skipped for this update")
+        return
+    subprocess.Popen(["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(ROOT.parent / "install-couch.ps1")],
+                     creationflags=0x00000010)  # CREATE_NEW_CONSOLE: its progress and the admin prompt are on screen
+    log.info("installer started from the TV")
+
+
 def update_watch():
     """Every 6 hours, while nothing is playing or streaming and nobody has touched the PC for 30 minutes."""
     while True:
@@ -3659,6 +3672,8 @@ class Handler(BaseHTTPRequestHandler):
                     undo_mode()
                 else:
                     raise ValueError("unknown action")
+            elif path == "/api/installer" and kind == "local":  # {"run": true} runs the installer, false skips it
+                installer_answer(b.get("run") is True)
             elif path == "/api/update" and kind == "local":  # About Couch: {"action": "check"|"rollback"}
                 return self.send_json({"msg": update_now("rollback" if b.get("action") == "rollback" else "check")})
             elif path == "/api/diagnostics" and kind == "local":  # Copy for support: the same text the TV shows

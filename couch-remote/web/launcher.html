@@ -2612,6 +2612,18 @@ async function btPair(dev) {
 }
 // About Couch (PC row): what support would ask first. Exactly these lines are what Copy for support puts on the PC's
 // clipboard (your user folder and name taken out), to paste into a message.
+// After an update that changed the installer: asks on every start until you choose (○ only puts it off)
+function askInstaller() {
+  const answer = async run => {
+    const r = await api("/api/installer", { run }).catch(() => null);
+    toast(!r?.ok ? "Couch isn't responding. Try again in a moment."
+      : run ? "Installing. When Windows asks for permission, choose Yes." : "Skipped. Couch works as before.");
+  };
+  choose("Finish the update?", "Couch updated, and its setup changed too. Running it takes a minute; Windows asks for permission once.", [
+    { label: "Skip", sub: "Ask again only after the next update", fn: () => answer(false) },
+    { label: "Update now", fn: () => answer(true) },
+  ], { start: 1 });
+}
 async function aboutCouch() {
   let d;
   try { d = await api("/api/diagnostics"); } catch { return toast("Couch isn't responding. Try again in a moment."); }
@@ -3035,7 +3047,7 @@ async function load() {
     if (info.padReader === false) gamepadLoop();  // null = the server's reader is still starting
     const clipsReady = Sound.loadClips(info.sounds || []);  // decoded in the background; nothing waits on it
     padLight();  // gold while you're in the menu
-    if (info.installerChanged) toast("Couch updated. Run Install Couch.cmd once on this PC to finish");
+    if (info.installerChanged) askInstaller();
     if (!PREVIEW) {
       await Out.detect(); await clipsReady;
       if (Sound.has("bgm") && Sound.musicOn) Sound.startBgm();
