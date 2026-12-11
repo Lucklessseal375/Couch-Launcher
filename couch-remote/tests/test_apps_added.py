@@ -76,6 +76,20 @@ class AddRemove(unittest.TestCase):
         server.remove_app(app_id)
         self.assertNotIn(app_id, [a["id"] for a in server.load_apps()[0]])
 
+    def test_a_program_can_be_added_as_a_game(self):
+        with mock.patch.object(apps_added, "start_apps", return_value=PROGRAMS):
+            app_id = server.add_app("program", "", PROGRAMS[1][1], game=True)
+        self.assertIn(app_id, [g["id"] for g in server.load_games()])
+        self.assertNotIn(app_id, [a["id"] for a in server.shown_apps()[0]])  # the Games row, not the Apps row
+        self.assertEqual(server.load_games()[-1]["art"], f"/appicon/{app_id}")
+        self.assertIn(app_id, [g["key"] for g in server.library()[0]])
+        server.remove_app(app_id)
+        self.assertNotIn(app_id, [g["id"] for g in server.load_games()])
+
+    def test_only_programs_can_be_games(self):
+        with self.assertRaises(ValueError):
+            apps_added.make_tile("web", "Twitch", "https://twitch.tv", [], game=True)
+
     def test_built_in_tiles_cant_be_removed(self):
         with self.assertRaises(ValueError):
             server.remove_app("youtube")

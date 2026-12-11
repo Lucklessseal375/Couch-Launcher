@@ -55,9 +55,11 @@ def clean_name(name):
     return re.sub(r"[\x00-\x1f\x7f]", "", name).strip()[:40]
 
 
-def make_tile(kind, name, value, programs):
+def make_tile(kind, name, value, programs, game=False):
     """Checks what the launcher sent and returns the new tile (no id yet). Raises ValueError with a message for the TV."""
     name = clean_name(name)
+    if game and kind != "program":
+        raise ValueError("Only a program can be a game")
     if kind == "program":
         hit = next(((n, i) for n, i in programs if i == value), None)
         if not hit:
@@ -72,6 +74,8 @@ def make_tile(kind, name, value, programs):
     else:
         raise ValueError("Unknown kind of app")
     tile["meta"] = "Added by you"
+    if game:
+        tile["game"] = True  # shown on the Games row, not the Apps row
     tile["color"] = "#3a2716"  # the race's dusk, behind a tile whose icon can't be found
     return tile
 
