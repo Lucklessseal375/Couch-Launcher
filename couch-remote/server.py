@@ -303,6 +303,7 @@ def shown_apps():
     order = {app_id: i for i, app_id in enumerate(c["app_order"])}
     apps = sorted(apps, key=lambda a: order.get(a.get("id"), len(order)))  # stable: unarranged ones keep their place
     hidden = set(c["hidden_apps"])
+    apps = [a for a in apps if not a.get("game")]  # those are on the Games row
     return [a for a in apps if a.get("id") not in hidden], [a for a in apps if a.get("id") in hidden]
 
 
@@ -323,12 +324,14 @@ def arrange_apps(action, app_id="", ids=()):
         save_choices(c)
 
 
-def add_app(kind, name, value):
+def add_app(kind, name, value, game=False):
     """The launcher's Add app tile. Returns the new tile's id."""
-    tile = apps_added.make_tile(kind, name, value, apps_added.start_apps() if kind == "program" else [])
+    tile = apps_added.make_tile(kind, name, value, apps_added.start_apps() if kind == "program" else [], game)
     with CHOICES_LOCK:
         c = load_choices()
         tile["id"] = apps_added.new_id(tile["name"], {a.get("id") for a in read_apps_file().get("apps", []) + c["added"]})
+        if game:
+            tile["art"] = f"/appicon/{tile['id']}"  # its program's own icon: there's no poster for it
         c["added"].append(tile)
         save_choices(c)
     log.info("added app %s (%s)", tile["id"], kind)
@@ -348,7 +351,8 @@ def remove_app(app_id):
 
 def load_games():
     """Non-Steam games from apps.json (e.g. Epic) that this PC has; their last-played time is kept in choices.json."""
-    return [g for g in read_apps_file().get("games", []) if installed(g)]
+    added = [a for a in load_choices()["added"] if a.get("game")]  # programs you added as games (□ → Add app)
+    return [g for g in read_apps_file().get("games", []) + added if installed(g)]
 
 
 # ---------------------------------------------------------------- Steam library
@@ -3158,7 +3162,7 @@ class Handler(BaseHTTPRequestHandler):
             elif path == "/api/apps":  # {"action": "add", "kind": "program"|"web", "name", "value"} or {"action": "remove", "id"}
                 if b.get("action") == "add":
                     return self.send_json({"ok": True, "id": add_app(str(b.get("kind")), str(b.get("name", "")),
-                                                                     str(b.get("value", "")))})
+                                                                     str(b.get("value", "")), bool(b.get("game")))})
                 if b.get("action") == "remove":
                     remove_app(str(b.get("id", "")))
                 else:  # order / hide / unhide

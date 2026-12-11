@@ -1395,7 +1395,7 @@ function build() {
       if (!img.dataset.cdn && g.appid) { img.dataset.cdn = 1; img.src = `https://cdn.cloudflare.steamstatic.com/steam/apps/${g.appid}/library_600x900.jpg`; }
       else t.classList.add("noart");
     };
-    if (g.id === "roblox") t.classList.add("roblox");
+    if (g.id === "roblox" || g.art?.startsWith("/appicon/")) t.classList.add("roblox");  // a logo, not a poster: shown whole
     img.src = g.art || `/art/${g.appid}`;
     t.dataset.title = g.title || g.name;
     t.dataset.meta = g.update || [g.meta, ago(g.lastPlayed), playtime(g.playtime), g.took && `Starts in about ${g.took} s`].filter(Boolean).join(" · ");
@@ -1769,6 +1769,7 @@ function gameDetails() {
     ...(own ? [{ label: "Original name and art", icon: "restart", fn: () => setChoice("rename", g, "").then(() => setChoice("art", g, "")) }] : []),
     { label: "Display and sound", icon: "tv", sub: "Resolution, refresh rate and sound output for this game", fn: () => avMenu(g) },
     { label: "Hide", icon: "eye", fn: () => setChoice("hide", g) },
+    ...(g.id?.startsWith("my-") ? [{ label: "Remove", sub: "Take the tile off Couch", icon: "close", fn: () => removeAppMenu(g) }] : []),
   ], { gamePanel: true, art: t.classList.contains("loaded") ? t.querySelector(".art").src : "", lines, vertical: true });  // a list fits, a row ran off the card
 }
 // ---------- □ → Display mode: a game's own resolution and refresh rate. Trying one shows it right away and goes back by
@@ -1832,22 +1833,23 @@ async function tryMode(g, m) {
 }
 // ---------- Add app: a program from Windows' Start menu (type a few letters, pick it) or an https website
 function addAppMenu() {
-  choose("Add app", "Put a program or a website on the Apps row. It stays on this PC.", [
-    { label: "Program on this PC", sub: "Find it by name, as in the Start menu", icon: "search", fn: pickProgram },
+  choose("Add app", "Put a program, a game or a website on Couch. It stays on this PC.", [
+    { label: "Program on this PC", sub: "Find it by name, as in the Start menu", icon: "search", fn: () => pickProgram() },
+    { label: "Game on this PC", sub: "Same, but on the Games row", icon: "resume", fn: () => pickProgram(true) },
     { label: "Website", sub: "Opens full screen, like YouTube", icon: "tv", fn: addWebsite },
   ], { vertical: true });
 }
-async function pickProgram() {
+async function pickProgram(asGame = false) {
   const q = await promptText("Program name: type a few letters");
   if (q == null) return;
   let list;
   try { list = (await api("/api/startapps")).apps; } catch { return toast("Couch isn't responding. Try again in a moment."); }
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const hits = list.filter(p => words.every(w => p.name.toLowerCase().includes(w)));
-  if (!hits.length) return choose("Nothing found", `No program in the Start menu matches "${q}".`, [{ label: "Search again", fn: pickProgram }, { label: "Cancel" }]);
+  if (!hits.length) return choose("Nothing found", `No program in the Start menu matches "${q}".`, [{ label: "Search again", fn: () => pickProgram(asGame) }, { label: "Cancel" }]);
   choose(hits.length > 7 ? `${hits.length} programs: the first 7` : "Pick the program", "", [
-    ...hits.slice(0, 7).map(p => ({ label: p.name, fn: () => addApp({ kind: "program", value: p.id, name: p.name }) })),
-    { label: "Search again", icon: "search", fn: pickProgram },
+    ...hits.slice(0, 7).map(p => ({ label: p.name, fn: () => addApp({ kind: "program", value: p.id, name: p.name, game: asGame }) })),
+    { label: "Search again", icon: "search", fn: () => pickProgram(asGame) },
   ], { vertical: true });
 }
 async function addWebsite() {
@@ -1864,7 +1866,7 @@ async function addApp(body) {
   const r = await api("/api/apps", { action: "add", ...body }).catch(errBody);
   if (!r?.ok) return toast(r?.error || "Couch isn't responding. Try again in a moment.");
   Sound.select(); await refresh();
-  const t = rows.flat().find(e => e.app?.id === r.id);
+  const t = rows.flat().find(e => (e.app || e.game)?.id === r.id);
   if (t) { const rr = rows.findIndex(row => row.includes(t)); focus(rr, rows[rr].indexOf(t)); }
   toast(`${t?.dataset.title || "App"} added`);
 }
