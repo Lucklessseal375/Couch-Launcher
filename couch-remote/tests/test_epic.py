@@ -57,11 +57,11 @@ class LaunchGta(unittest.TestCase):
         self.open_url.assert_not_called()  # the link waits for Rockstar
         self.assertEqual(self.start_then.call_args[0][0], [server.ROCKSTAR_EXE])
         self.start_then.call_args[0][3]()  # Rockstar signed in: now the link goes
-        self.open_url.assert_called_once_with("com.epicgames.launcher://x")
+        self.open_url.assert_called_once_with("com.epicgames.launcher://x", None)
 
     def test_rockstar_open_sends_link_straight_away(self):
         self.launch(rockstar_running=True)
-        self.open_url.assert_called_once_with("com.epicgames.launcher://x")
+        self.open_url.assert_called_once_with("com.epicgames.launcher://x", None)
         self.start_then.assert_not_called()
 
 

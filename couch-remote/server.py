@@ -204,7 +204,7 @@ def game_mode_watch(started, undo=None, *, launch_id=None):
     seen = False
     while time.time() - started < 12 * 3600:
         time.sleep(2)
-        if RUNNING.get("launch_id") != launch_id:
+        if RUNNING.get("launch_id") != launch_id or RUNNING.get("launch_phase") == "failed":  # fail_launch already put things back
             return
         if running_window():
             seen = True
@@ -1844,7 +1844,7 @@ def focus_what_opens(before, launch_id):
         if not RUNNING.get("stay_home"):
             focus_window(mine[0])
         return
-    while time.time() - t0 < 180 and RUNNING.get("launch_id") == launch_id:
+    while time.time() - t0 < 180 and RUNNING.get("launch_id") == launch_id and RUNNING.get("launch_phase") != "failed":
         time.sleep(0.5)
         if RUNNING.get("launch_id") != launch_id:
             return
@@ -1919,16 +1919,19 @@ def close_launcher():
 # After something is launched, bring the launcher back once you return to the bare desktop.
 class ReturnWatcher(threading.Thread):
     DESKTOP = {"Progman", "WorkerW", "Shell_TrayWnd", ""}
+    STORE_GRACE = 20  # seconds after the game's window closes during which a store window in front counts as "left behind"
 
     def __init__(self):
         super().__init__(daemon=True)
         self.lock = threading.Lock()
         self.armed_at = 0.0
         self.saw_app = False
+        self.game_open, self.game_closed_at = False, 0.0
 
     def arm(self):
         with self.lock:
             self.armed_at, self.saw_app = time.time(), False
+            self.game_open, self.game_closed_at = False, 0.0
 
     def run(self):
         gone = 0  # checks in a row with the launcher's window missing on a bare desktop
@@ -1942,23 +1945,38 @@ class ReturnWatcher(threading.Thread):
                     open_launcher()
             else:
                 gone = 0
-            with self.lock:
-                if not self.armed_at:
-                    continue
-                if time.time() - self.armed_at > 6 * 3600:
-                    self.armed_at = 0
-                    continue
-                fg = user32.GetForegroundWindow()
-                cls = window_class(fg) if fg else ""
-                is_launcher = bool(fg) and window_title(fg).startswith(LAUNCHER_TITLE)
-                if fg and not is_launcher and cls not in self.DESKTOP:
-                    self.saw_app = True
-                elif is_launcher and self.saw_app:  # you came back to it yourself
-                    self.armed_at = 0
-                elif self.saw_app and cls in self.DESKTOP:
-                    self.armed_at = 0
-                    log.info("back on the desktop; restoring launcher")
-                    open_launcher()  # focuses it, or opens it again if its window is gone (closed or crashed)
+            try:
+                self.check()
+            except Exception:
+                log.exception("return watcher check failed")
+
+    def check(self):
+        with self.lock:
+            if not self.armed_at:
+                return
+            if time.time() - self.armed_at > 6 * 3600:
+                self.armed_at = 0
+                return
+            fg = user32.GetForegroundWindow()
+            cls = window_class(fg) if fg else ""
+            is_launcher = bool(fg) and window_title(fg).startswith(LAUNCHER_TITLE)
+            if RUNNING.get("game_seen") and running_window():
+                self.game_open, self.game_closed_at = True, 0.0
+            elif self.game_open:  # the game's window just closed
+                self.game_open, self.game_closed_at = False, time.time()
+            if (self.game_closed_at and time.time() - self.game_closed_at < self.STORE_GRACE
+                    and fg and not is_launcher and window_exe(fg) in LAUNCHER_EXES):
+                self.armed_at = 0  # quit the game and Steam/Epic took the screen: they aren't the desktop, so the rule below never fires
+                log.info("game closed and %s is in front; restoring launcher", window_exe(fg))
+                open_launcher()
+            elif fg and not is_launcher and cls not in self.DESKTOP:
+                self.saw_app, self.game_closed_at = True, 0.0  # in some other program: opening a store later is your own choice
+            elif is_launcher and self.saw_app:  # you came back to it yourself
+                self.armed_at = 0
+            elif self.saw_app and cls in self.DESKTOP:
+                self.armed_at = 0
+                log.info("back on the desktop; restoring launcher")
+                open_launcher()  # focuses it, or opens it again if its window is gone (closed or crashed)
 
 
 WATCHER = ReturnWatcher()
@@ -2636,23 +2654,45 @@ def warm_rockstar():
             focus_window(find_launcher())
 
 
-def start_then(cmd, log_file, signed_in, then, limit):
+def fail_launch(launch_id, why):
+    """A launch's store-launcher thread broke after /api/launch had already answered: the TV page shows `why`
+    (/api/running launchError), and the game's display mode and sound go back."""
+    log.error("launch %s failed: %s", launch_id, why)
+    with LAUNCH_LOCK:  # waits for /api/launch to finish setting RUNNING, so a very quick failure isn't lost
+        if not launch_id or RUNNING.get("launch_id") != launch_id:  # a newer launch isn't this one's to fail
+            return
+        RUNNING.update(launch_phase="failed", launch_error=why)
+        if undo := RUNNING.pop("undo", None):  # inside the lock: a newer launch can't have set its own mode yet
+            try:
+                undo()
+            except Exception:
+                log.exception("could not undo failed launch")
+
+
+def start_then(cmd, log_file, signed_in, then, limit, on_fail=None):
     """Starts a closed store launcher, waits until its log shows `signed_in`, then calls then(). Games launch reliably
     only with their launchers already up and signed in (Epic ignores a link while it starts from closed; GTA ran when
-    Epic and Rockstar were both open; 2026-11-22). After `limit` seconds, then() runs anyway."""
+    Epic and Rockstar were both open; 2026-11-22). After `limit` seconds, then() runs anyway.
+    This runs on its own thread, so a failure (the launcher won't start, the link can't be sent) goes to on_fail(message)."""
     t0, name = time.time(), Path(cmd[0]).name
-    subprocess.Popen(cmd, cwd=str(Path(cmd[0]).parent), creationflags=0x00000008 | 0x00000200)
-    while time.time() - t0 < limit:
-        time.sleep(0.5)
-        try:  # both launchers start a fresh log each run, so only a log written after t0 counts
-            if log_file.stat().st_mtime > t0 and signed_in in log_file.read_text(errors="ignore"):
-                log.info("%s started and signed in after %.0f s", name, time.time() - t0)
-                break
-        except OSError:
-            pass
-    else:
-        log.info("%s didn't report signing in within %d s; going on anyway", name, limit)
-    then()
+    try:
+        subprocess.Popen(cmd, cwd=str(Path(cmd[0]).parent), creationflags=0x00000008 | 0x00000200)
+        while time.time() - t0 < limit:
+            time.sleep(0.5)
+            try:  # both launchers start a fresh log each run, so only a log written after t0 counts
+                if log_file.stat().st_mtime > t0 and signed_in in log_file.read_text(errors="ignore"):
+                    log.info("%s started and signed in after %.0f s", name, time.time() - t0)
+                    break
+            except OSError:
+                pass
+        else:
+            log.info("%s didn't report signing in within %d s; going on anyway", name, limit)
+        then()
+    except Exception as e:
+        if not on_fail:
+            raise
+        log.exception("%s could not be started or sent the game's link", name)
+        on_fail(f"Couldn't start {name} ({e}). Open it on the desktop, then try again.")
 
 
 def repeat_gap(n, in_couch):
@@ -2964,7 +3004,7 @@ def _controller_loop():
 
 # ---------------------------------------------------------------- launching & power
 
-def open_url(url):
+def open_url(url, on_fail=None):
     """Opens a store link (com.epicgames.launcher://..., steam://...) by running the program Windows has registered for
     it. os.startfile alone (ShellExecute from a server thread) once did nothing at all for Epic links, three times."""
     scheme = url.split(":", 1)[0]
@@ -3000,11 +3040,11 @@ def open_url(url):
     if scheme == "com.epicgames.launcher" and not exe_running("EpicGamesLauncher.exe"):
         log.info("Epic is closed; starting it before sending the link")
         return threading.Thread(target=start_then, args=([exe, "-silent"], EPIC_LOG, "OnLoginComplete", send_link, 30),
-                                daemon=True).start()
+                                kwargs={"on_fail": on_fail}, daemon=True).start()
     send_link()
 
 
-def launch_app(app_id, app=None):
+def launch_app(app_id, app=None, on_fail=None):
     if app is None:
         apps, _ = load_apps()
         app = next((a for a in apps + load_games() if a.get("id") == app_id), None)
@@ -3015,9 +3055,10 @@ def launch_app(app_id, app=None):
         # shortcut: any program named Launcher.exe counts as Rockstar's; make this check the path if one ever clashes
         log.info("Rockstar's launcher is closed; starting it before %s", app["name"])
         threading.Thread(target=start_then, args=([ROCKSTAR_EXE], ROCKSTAR_LOG, "is now signed in",
-                                                  lambda: open_url(target), 60), daemon=True).start()
+                                                  lambda: open_url(target, on_fail), 60),
+                         kwargs={"on_fail": on_fail}, daemon=True).start()
     elif kind == "url":
-        open_url(target)
+        open_url(target, on_fail)
     elif kind == "exe":
         env = None
         if app.get("back_closes") or app.get("page_script"):  # a WebView2 app (Stremio): DevTools reach its page
@@ -3459,6 +3500,7 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/running":  # cheap: the launcher polls it to keep Now playing current
                 return self.send_json({"running": {"name": RUNNING["name"]} if running_window() else None,
                                        "launchId": RUNNING.get("launch_id"), "launchPhase": RUNNING.get("launch_phase"),
+                                       "launchError": RUNNING.get("launch_error"),
                                        "stream": STREAM["device"] if STREAM["on"] else None, "streamPhase": STREAM_PHASE[0],
                                        "version": VERSION})
             if path == "/api/controllers" and kind == "local":
@@ -3594,6 +3636,7 @@ class Handler(BaseHTTPRequestHandler):
                             if restore_audio:
                                 restore_audio()
 
+                    fail = lambda why: fail_launch(launch_id, why)  # for what a store-launcher thread hits after we've answered
                     try:
                         if is_game:
                             restore_audio = start_game_audio(gkey, defer_watch=True)
@@ -3602,9 +3645,9 @@ class Handler(BaseHTTPRequestHandler):
                             if mode_changed:
                                 log.info("display mode for this game: %s", display.label(*mode))
                         if program:
-                            name = launch_app(b["program"], program)
+                            name = launch_app(b["program"], program, fail)
                         else:
-                            name = launch_game(b["game"]) if "game" in b else launch_app(str(b.get("id")))
+                            name = launch_game(b["game"]) if "game" in b else launch_app(str(b.get("id")), on_fail=fail)
                     except Exception:
                         try:
                             undo()
@@ -3612,7 +3655,7 @@ class Handler(BaseHTTPRequestHandler):
                             log.exception("could not undo failed launch")
                         raise
                     RUNNING.update(name=name, windows=[], game_seen=False, is_game=is_game, fullscreen=fullscreen, exe=exe,
-                                   launch_id=launch_id, launch_phase="waiting", stay_home=False, store=store)
+                                   launch_id=launch_id, launch_phase="waiting", launch_error=None, stay_home=False, store=store)
                     if mode_changed or restore_audio:
                         RUNNING["undo"] = undo
                         threading.Thread(target=game_mode_watch, args=(time.time(),),
