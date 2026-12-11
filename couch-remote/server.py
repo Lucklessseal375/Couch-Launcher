@@ -368,6 +368,10 @@ def remove_app(app_id):
         if len(left) == len(c["added"]):
             raise ValueError("Only apps you added can be removed")
         c["added"] = left
+        for k in ("played", "names", "art", "display", "game_audio"):
+            c[k].pop(app_id, None)
+        for k in ("hidden", "pinned", "app_order", "hidden_apps"):
+            c[k] = [x for x in c[k] if x != app_id]
         save_choices(c)
     log.info("removed app %s", app_id)
 
@@ -1829,7 +1833,7 @@ def focus_what_opens(before, launch_id):
                 focus_window(find_launcher())  # a launcher took the screen by itself: cover it again
         new = [h for h in visible_windows() if h not in seen]
         seen.update(new)
-        if is_game:  # an app that was already running (Claude opening after login) isn't the game
+        if is_game and not RUNNING.get("store"):  # an app that was already running (Claude opening after login) isn't the game
             new = [h for h in new if window_exe(h) in LAUNCHER_EXES or started_after(h, t0 - 2)]
         if new:
             with LAUNCH_LOCK:
@@ -3456,6 +3460,7 @@ class Handler(BaseHTTPRequestHandler):
                     exe = Path(os.path.expandvars(app["target"])).name.lower() if app.get("kind") == "exe" else ""
                     if program and exe == "explorer.exe":  # AppsFolder opens the app through Explorer, not an Explorer window
                         exe = ""
+                    store = str((app.get("args") or [""])[0]).lower().startswith("shell:appsfolder")  # a Store app: its window is Windows' app host's
                     if previous_undo := RUNNING.pop("undo", None):
                         previous_undo()
                     if DISPLAY_TRY[0]:
@@ -3489,7 +3494,7 @@ class Handler(BaseHTTPRequestHandler):
                             log.exception("could not undo failed launch")
                         raise
                     RUNNING.update(name=name, windows=[], game_seen=False, is_game=is_game, fullscreen=fullscreen, exe=exe,
-                                   launch_id=launch_id, launch_phase="waiting", stay_home=False)
+                                   launch_id=launch_id, launch_phase="waiting", stay_home=False, store=store)
                     if mode_changed or restore_audio:
                         RUNNING["undo"] = undo
                         threading.Thread(target=game_mode_watch, args=(time.time(),),

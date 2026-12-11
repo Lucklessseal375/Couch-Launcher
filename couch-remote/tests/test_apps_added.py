@@ -86,6 +86,22 @@ class AddRemove(unittest.TestCase):
         server.remove_app(app_id)
         self.assertNotIn(app_id, [g["id"] for g in server.load_games()])
 
+    def test_removing_a_tile_forgets_what_was_kept_about_it(self):
+        with mock.patch.object(apps_added, "start_apps", return_value=PROGRAMS):
+            app_id = server.add_app("program", "", PROGRAMS[1][1], game=True)
+        with server.CHOICES_LOCK:
+            c = server.load_choices()
+            c["played"][app_id] = 5
+            c["names"][app_id] = "Mine"
+            c["pinned"].append(app_id)
+            c["hidden"].append(app_id)
+            server.save_choices(c)
+        server.remove_app(app_id)
+        c = server.load_choices()
+        self.assertNotIn(app_id, c["played"])
+        self.assertNotIn(app_id, c["names"])
+        self.assertNotIn(app_id, c["pinned"] + c["hidden"])
+
     def test_only_programs_can_be_games(self):
         with self.assertRaises(ValueError):
             apps_added.make_tile("web", "Twitch", "https://twitch.tv", [], game=True)
