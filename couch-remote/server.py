@@ -895,8 +895,12 @@ def diagnostics():
     streaming = sunshine_status()  # first: it also sets STREAM_HOST
     when, _, what = upd[-1].partition(" INFO ") if upd else ("", "", "")
     last_update = f"{when[:19]} {what}" if what else upd[-1] if upd else "none since the log started"
+    try:
+        held = (ROOT / "cache" / "bad-version").read_text(encoding="utf-8").strip()[:7]
+    except OSError:
+        held = ""
     lines = [f"Couch {VERSION}" + (" (the main copy: it doesn't update itself)" if VERSION == "dev" else ""),
-             f"Last update check: {last_update}",
+             f"Last update check: {last_update}"] + ([f"Skipped: {held} (rolled back on this PC; the next update installs)"] if held else []) + [
              f"Windows {platform.version()}, Python {platform.python_version()}",
              f"Streaming: {STREAM_HOST[0]} {streaming or 'not installed'}, controller driver {service('ViGEmBus')}",
              "Controllers: " + (", ".join(f"{p['name']} ({p['level']})" for p in PADS) or "none"),
@@ -3136,12 +3140,34 @@ def supervise(run_child, root=ROOT.parent):
             return rc
 
 
+UPDATE_LOCK = threading.Lock()  # the 6-hourly check and About Couch's buttons never write files at once
+
+
+def update_now(action):
+    """About Couch: "check" installs a newer signed version, "rollback" puts back the one before the last update.
+    Returns what to tell the person; restarts Couch a moment later when files changed."""
+    if VERSION == "dev":
+        return "This is the main copy: it doesn't update itself."
+    with UPDATE_LOCK:
+        if action == "rollback":
+            changed = update.can_roll_back(ROOT.parent) and update.rollback(ROOT.parent)
+            msg = "Going back to the previous version. Couch restarts in a moment." if changed else "There's no earlier version kept."
+        else:
+            changed = update.check(ROOT.parent)
+            msg = "Updated. Couch restarts in a moment." if changed else "No update installed. About Couch shows why."
+    if changed:
+        threading.Timer(2, restart_couch).start()  # after the answer reaches the TV
+    return msg
+
+
 def update_watch():
     """Every 6 hours, while nothing is playing or streaming and nobody has touched the PC for 30 minutes."""
     while True:
         time.sleep(6 * 3600)
         try:
-            if not running_window() and not STREAM["on"] and idle_seconds() > 1800 and update.check(ROOT.parent):
+            with UPDATE_LOCK:
+                changed = not running_window() and not STREAM["on"] and idle_seconds() > 1800 and update.check(ROOT.parent)
+            if changed:
                 restart_couch()
         except Exception:  # noqa: BLE001  (one bad check must not end updates until the next restart)
             log.exception("update check")
@@ -3397,7 +3423,8 @@ class Handler(BaseHTTPRequestHandler):
                                        "modes": [{"mode": list(m), "label": display.label(*m)}
                                                  for m in display.choices(display.modes(), display.current())]})
             if path == "/api/diagnostics" and kind == "local":  # About Couch on the TV
-                return self.send_json({"lines": diagnostics()})
+                return self.send_json({"lines": diagnostics(), "updates": VERSION != "dev",
+                                       "canRollBack": update.can_roll_back(ROOT.parent)})
             if path == "/api/startapps":  # the Add app tile's list of programs
                 return self.send_json({"apps": [{"name": n, "id": i} for n, i in apps_added.start_apps()]})
             if path == "/api/running":  # cheap: the launcher polls it to keep Now playing current
@@ -3613,6 +3640,8 @@ class Handler(BaseHTTPRequestHandler):
                     undo_mode()
                 else:
                     raise ValueError("unknown action")
+            elif path == "/api/update" and kind == "local":  # About Couch: {"action": "check"|"rollback"}
+                return self.send_json({"msg": update_now("rollback" if b.get("action") == "rollback" else "check")})
             elif path == "/api/diagnostics" and kind == "local":  # Copy for support: the same text the TV shows
                 subprocess.run(["clip.exe"], input="\n".join(diagnostics()).encode("utf-16-le"), timeout=10,
                                creationflags=0x08000000)

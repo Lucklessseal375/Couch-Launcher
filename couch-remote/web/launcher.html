@@ -2613,10 +2613,18 @@ async function btPair(dev) {
 // About Couch (PC row): what support would ask first. Exactly these lines are what Copy for support puts on the PC's
 // clipboard (your user folder and name taken out), to paste into a message.
 async function aboutCouch() {
-  let lines;
-  try { lines = (await api("/api/diagnostics")).lines; } catch { return toast("Couch isn't responding. Try again in a moment."); }
+  let d;
+  try { d = await api("/api/diagnostics"); } catch { return toast("Couch isn't responding. Try again in a moment."); }
+  const lines = d.lines, update = async action => {
+    toast(action === "rollback" ? "Going back…" : "Checking for updates…");
+    const r = await api("/api/update", { action }).catch(() => null);
+    toast(r?.msg || "Couch isn't responding. Try again in a moment.");
+  };
   choose("About Couch", "", [
     { label: "Done" },
+    ...(d.updates ? [{ label: "Check for updates", fn: () => update("check") }] : []),
+    ...(d.canRollBack ? [{ label: "Previous version", cls: "danger",
+      fn: () => confirmAction("Go back to the previous version?", "Couch restarts, and skips this update until a newer one comes out.", "Go back", () => update("rollback")) }] : []),
     { label: "Copy for support", fn: async () => {
       const r = await api("/api/diagnostics", {}).catch(() => null);
       toast(r?.ok ? "Copied. Paste it into a message with Ctrl+V." : "Couldn't copy. Try again in a moment.");

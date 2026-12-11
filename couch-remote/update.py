@@ -157,6 +157,14 @@ def rollback(root):
     return True
 
 
+def can_roll_back(root):
+    """Whether the last update finished and its replaced files are still kept."""
+    try:
+        return json.loads((root / "couch-remote" / "cache" / "previous.json").read_text(encoding="utf-8")).get("done") is True
+    except (OSError, ValueError):
+        return False
+
+
 def recover(root):
     """Rolls back an interrupted update before another update can run."""
     journal = root / "couch-remote" / "cache" / "previous.json"
