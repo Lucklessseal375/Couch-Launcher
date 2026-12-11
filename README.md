@@ -15,6 +15,8 @@ A PS5-style, controller-driven launcher for a Windows PC on a TV, with a Steel B
 
 To stop Couch starting at sign-in: `Unregister-ScheduledTask -TaskName 'Couch Launcher' -Confirm:$false`.
 
+Each game's **Display and sound** menu saves a separate display mode for the TV and for streaming.
+
 ## What's here
 
 | Path | What it is |
