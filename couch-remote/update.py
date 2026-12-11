@@ -97,7 +97,8 @@ def apply(root, zip_path, sha):
         backup = cache / "previous"  # what this update replaces, for rollback()
         journal = cache / "previous.json"
         files = [f.relative_to(top).as_posix() for f in top.rglob("*") if f.is_file()]
-        files = [rel for rel in files if rel not in KEEP or not (root / rel).exists()]
+        files = [rel for rel in files if (rel not in KEEP or not (root / rel).exists())
+                 and "__pycache__" not in rel and not Path(rel).name.startswith("server.log")]  # made by imports_cleanly(), not the release
         journal.unlink(missing_ok=True)
         shutil.rmtree(backup, ignore_errors=True)
         backup.mkdir(parents=True)
@@ -164,7 +165,7 @@ def can_roll_back(root):
     """Whether the last update finished and its replaced files are still kept."""
     try:
         cache = root / "couch-remote" / "cache"
-        return (json.loads((cache / "previous.json").read_text(encoding="utf-8")).get("done") is True
+        return (json.loads((cache / "previous.json").read_text(encoding="utf-8")).get("done") is not False  # older updaters wrote no "done"
                 and (cache / "previous").is_dir())
     except (OSError, ValueError):
         return False

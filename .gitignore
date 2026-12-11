@@ -10,5 +10,6 @@ __pycache__/
 # made by the server on this PC: app icons, and what you set on the launcher (hidden games, audio output)
 couch-remote/cache/
 couch-remote/choices.json
+couch-remote/choices.json.bak
 couch-remote/choices.tmp
 couch-remote/choices.bad.json

@@ -48,6 +48,16 @@ class UpdateScreen(unittest.TestCase):
             server.installer_answer(False)
             self.assertFalse(flag.exists())
 
+    def test_rollback_is_offered_after_an_update_by_an_older_updater(self):
+        import json, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            cache = Path(d) / "couch-remote" / "cache"
+            (cache / "previous").mkdir(parents=True)
+            (cache / "previous.json").write_text(json.dumps({"from": "a", "to": "b", "added": []}))  # no "done"
+            self.assertTrue(server.update.can_roll_back(Path(d)))
+            (cache / "previous.json").write_text(json.dumps({"from": "a", "to": "b", "added": [], "done": False}))
+            self.assertFalse(server.update.can_roll_back(Path(d)))  # interrupted: recover() handles it
+
 
 if __name__ == "__main__":
     unittest.main()
